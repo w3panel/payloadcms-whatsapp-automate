@@ -1,0 +1,194 @@
+# @wtree/payloadcms-whatsapp-automate
+
+Connects [Payload CMS](https://payloadcms.com) to a WhatsMate or [Whatomate](https://github.com/shridarpatil/whatomate) server.
+
+- **Send** template and text messages through a durable outbox that does not message people twice.
+- **Receive** signed webhooks in an inbox, and handle them in background jobs.
+- **Expose tools** that a chatbot flow on the server can call.
+
+Runs on Node.js and on Cloudflare Workers with D1. This is a beta: see [COMPATIBILITY.md](./COMPATIBILITY.md) for what has been tested.
+
+## Install
+
+```bash
+bun add @wtree/payloadcms-whatsapp-automate@next
+```
+
+```ts
+// payload.config.ts
+import { whatsappAutomate } from '@wtree/payloadcms-whatsapp-automate'
+
+export default buildConfig({
+  // ...
+  plugins: [
+    whatsappAutomate({
+      connection: {
+        baseUrl: process.env.WHATSMATE_URL,
+        apiKey: process.env.WHATSMATE_API_KEY,
+        account: 'main', // the account's name on the server
+      },
+      webhook: { secret: process.env.WHATSMATE_WEBHOOK_SECRET },
+      phone: { defaultCountryCode: '91' },
+      access: { read: ({ req }) => req.user?.role === 'admin' },
+    }),
+  ],
+})
+```
+
+The plugin adds two collections, so create and run a database migration. On the server, create the API key as a dedicated user with a small role, because a key has all the permissions of its user:
+
+| Permission | Needed for |
+| --- | --- |
+| `chat:write` | Sending |
+| `contacts:read` | Sending to anyone, and checking messages |
+| `contacts:write` | Texting a number that has no contact yet |
+| `templates:read` | Checking unanswered template sends |
+| `accounts:read` | `checkWhatsAppConnection` |
+
+### Run the jobs
+
+Sending and event handling happen in Payload's job queue named `whatsapp`. **Nothing is sent until something runs that queue.**
+
+```ts
+// On a long-running server, in payload.config.ts:
+jobs: { autoRun: [{ cron: '* * * * *', queue: 'whatsapp' }] }
+
+// On Cloudflare Workers, from a cron trigger:
+await payload.jobs.run({ queue: 'whatsapp' })
+```
+
+To send right away, also call `payload.jobs.run({ queue: 'whatsapp' })` after the response, for example with `ctx.waitUntil` or Next.js `after`.
+
+Run maintenance about once an hour too. It recovers work whose job was lost in a crash, and applies `retention`. Set `jobs.sweepCron: '0 * * * *'` to use Payload's job schedules, or queue it yourself:
+
+```ts
+await payload.jobs.queue({ task: 'whatsapp:reconcile', input: {}, queue: 'whatsapp' })
+```
+
+## Send a message
+
+```ts
+import { sendWhatsAppTemplate } from '@wtree/payloadcms-whatsapp-automate'
+
+await sendWhatsAppTemplate({
+  payload: req.payload,
+  req, // saves the message in the same transaction
+  to: order.phone,
+  template: 'order_shipped',
+  params: { '1': order.name, '2': order.trackingCode },
+  idempotencyKey: `order_shipped:${order.id}`,
+})
+```
+
+- It returns `{ id, status, created }` once the message is queued, not once it is sent.
+- The same `idempotencyKey` never sends twice, even after a failure. Use a new key to send again, and keep personal data out of it.
+- It throws `WhatsAppInputError` for an invalid phone number or an empty value. Catch that if a bad number must not stop the surrounding operation.
+- The server needs an approved template on a Cloud API account. Media headers are not supported yet.
+
+`sendWhatsAppText({ payload, req, to, text, idempotencyKey })` sends free text. WhatsApp delivers it only within 24 hours of the person's last message.
+
+### What each status means
+
+| Status | Meaning |
+| --- | --- |
+| `queued` | Waiting to be sent, or to be tried again |
+| `accepted` | The server has it. Not sent to WhatsApp yet |
+| `sent`, `delivered`, `read` | Reported by WhatsApp |
+| `failed` | Refused, or not delivered. See `errorCode` and `errorMessage` |
+| `unknown` | The request had no clear answer, so the person may have received it |
+
+The server has no idempotency key and sends no webhook for failed or delivered messages. The plugin works around both:
+
+- **A timeout or gateway error becomes `unknown`.** After two minutes, the plugin looks for the message on the server. If it is there, its status is copied. If it certainly is not, the message is sent again. In any doubt it stays `unknown`, and a person should check the chat.
+- **Status is read back** about 2 minutes, 10 minutes, 1 hour, 6 hours and 24 hours after the previous look, until the message is delivered, read or failed. A failure can therefore show up late.
+
+Only requests that certainly did not go through are retried: up to 5 attempts, starting 30 seconds apart.
+
+## Receive events
+
+Add a webhook on the server that points to `https://your-app.com/api/whatsapp-automate/webhook`, with the same secret.
+
+```ts
+whatsappAutomate({
+  // ...
+  on: {
+    'message.incoming': async ({ event, payload, req }) => {
+      const { contact_phone, content } = event.data
+    },
+  },
+})
+```
+
+Events: `message.incoming`, `message.outgoing`, `message.sent`, `contact.created`, `transfer.created`, `transfer.assigned` and `transfer.resumed`. Others are stored, and can be handled by name.
+
+- A failing handler is retried 4 times, so write handlers that can safely run again.
+- A tapped button arrives as its title, not its ID.
+- The server gives up on a delivery after about 6 seconds of failures. Events sent while your app is down are lost.
+
+## Let a flow call your app
+
+```ts
+import { defineWhatsAppTool, WhatsAppToolError } from '@wtree/payloadcms-whatsapp-automate'
+import { z } from 'zod'
+
+const orderStatus = defineWhatsAppTool({
+  name: 'order-status',
+  input: z.object({ orderNumber: z.string().max(40) }),
+  handler: async ({ input, payload }) => {
+    const { docs } = await payload.find({
+      collection: 'orders',
+      where: { number: { equals: input.orderNumber } },
+      limit: 1,
+    })
+    if (!docs[0]) throw new WhatsAppToolError('Order not found', 404)
+    return { status: docs[0].status }
+  },
+})
+
+whatsappAutomate({
+  // ...
+  tools: { secret: process.env.WHATSMATE_TOOLS_SECRET, items: [orderStatus] },
+})
+```
+
+In the flow's API step, call `POST /api/whatsapp-automate/tools/order-status` with the header `Authorization: Bearer <secret>` and a JSON body. `input` accepts any [Standard Schema](https://standardschema.dev), such as Zod or Valibot.
+
+A tool runs for the flow, not for a signed-in person, and `payload.find` in it bypasses access control. Return only what the person in the chat may see. The flow puts values into the JSON body as they are, so free text with a quote in it makes the request invalid.
+
+## Check the connection
+
+```ts
+const { ok, problems, supportsTemplates } = await checkWhatsAppConnection(payload)
+```
+
+It never throws. `createWhatsMateClient({ baseUrl, apiKey })` gives direct access to the API client.
+
+## Privacy and security
+
+- The server URL and secrets come only from code or the environment. They are never saved, shown in the admin or sent to the browser.
+- Both collections are closed until you set `access.read`. Nobody can change them through the API.
+- The phone number and values needed for sending are removed once the server has the message or it has failed. They stay on `unknown` messages, hidden from the API. Received events are removed once handled, and kept if the handler keeps failing.
+- `logging.phoneNumbers` and `logging.messageText` keep full numbers and text in the log instead.
+
+## Options
+
+| Option | Default | |
+| --- | --- | --- |
+| `enabled` | `true` | `false` sends nothing and adds no endpoints. The database schema stays the same |
+| `connection.baseUrl`, `.apiKey` | | Must be `https`, except on localhost |
+| `connection.account` | server's default | Account name on the server |
+| `connection.timeoutMs` | `15000` | At most 60000 |
+| `connection.allowInsecureHttp` | `false` | For a server on a private network |
+| `webhook.secret`, `tools.secret` | | At least 16 characters. Without one, the endpoint answers 503 |
+| `phone.defaultCountryCode` | | Added to numbers without a country code |
+| `access.read` | nobody | Payload access function for both collections |
+| `on` | | Event handlers |
+| `jobs.queue` | `whatsapp` | |
+| `jobs.maxAttempts` | `5` | |
+| `jobs.sweepCron` | | Schedules maintenance. Adds Payload's job stats global |
+| `retention.messagesDays`, `.eventsDays` | keep forever | At least 2. Deleting a message also frees its idempotency key |
+| `logging.phoneNumbers`, `.messageText` | `false` | |
+
+## License
+
+[Apache-2.0](./LICENSE). The plugin uses the server's HTTP API and contains no WhatsMate or Whatomate code.

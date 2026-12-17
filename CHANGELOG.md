@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0-beta.1] - 2026-12-17
+
+First beta.
+
+### Added
+
+- `whatsappAutomate()` plugin for Payload 3.92 and later
+- Typed client for the WhatsMate / Whatomate HTTP API, and `checkWhatsAppConnection`
+- `sendWhatsAppTemplate` and `sendWhatsAppText`, through the `whatsapp-messages` outbox with a unique idempotency key
+- Sends without a clear answer become `unknown` and are looked up on the server before any retry
+- Delivery status, read back from the server by the `whatsapp:reconcile` job
+- Signed webhook endpoint with the `whatsapp-events` inbox, deduplication and typed handlers
+- `defineWhatsAppTool` for endpoints a chatbot flow can call, with a bearer token and input validation
+- Masked phone numbers, and no message text in the logs, unless the app opts in
+- Maintenance run: recovers work whose job was lost, and applies retention periods
