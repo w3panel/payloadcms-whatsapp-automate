@@ -71,7 +71,7 @@
   },
   "devDependencies": {
     "@payloadcms/db-d1-sqlite": "3.92.1",
-    "@payloadcms/db-sqlite": "3.92.1",
+    "@payloadcms/db-sqlite": "3.96.0",
     "@types/bun": "^1.3.10",
     "@types/node": "^26.6.12",
     "husky": "^9.1.7",
