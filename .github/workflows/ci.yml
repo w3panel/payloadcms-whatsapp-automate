@@ -67,7 +67,7 @@ jobs:
       - run: bun install
       # Every @payloadcms package must match the payload version.
       - if: matrix.db != 'd1'
-        run: bun add --dev @payloadcms/db-${{ matrix.db }}@3.92.1
+        run: bun add --dev "@payloadcms/db-${{ matrix.db }}@$(bun -p "require('./package.json').devDependencies.payload")"
       - run: bun run test tests/integration
         env:
           PAYLOAD_TEST_DB: ${{ matrix.db }}
