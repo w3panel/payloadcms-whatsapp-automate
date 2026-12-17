@@ -5,3 +5,7 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    groups:
+      # Payload refuses to start when its packages are on different versions.
+      payload:
+        patterns: ['payload', '@payloadcms/*']
