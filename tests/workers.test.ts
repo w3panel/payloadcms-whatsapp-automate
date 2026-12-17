@@ -80,10 +80,23 @@ beforeAll(async () => {
   })
   const { output } = await bundle.generate({ format: 'esm' })
   miniflare = new Miniflare({
-    bindings: { API_KEY, SECRET, URL: `http://127.0.0.1:${server.port}` },
-    compatibilityDate: '2025-08-15',
-    modules: true,
-    script: output[0].code,
+    workers: [
+      {
+        config: {
+          name: 'plugin',
+          compatibilityDate: '2025-08-15',
+          env: {
+            API_KEY: { type: 'text', value: API_KEY },
+            SECRET: { type: 'text', value: SECRET },
+            URL: { type: 'text', value: `http://127.0.0.1:${server.port}` },
+          },
+          manifest: {
+            mainModule: 'index.js',
+            modules: { 'index.js': { type: 'esm', contents: output[0].code } },
+          },
+        },
+      },
+    ],
   })
   await miniflare.ready
 })
@@ -93,9 +106,10 @@ afterAll(async () => {
   await server?.stop(true)
 })
 
-const run = async (path: string, init?: object) =>
+// `miniflare.dispatchFetch` goes to the real network under Bun, which ignores its dispatcher.
+const run = async (path: string, init?: RequestInit) =>
   // oxlint-disable-next-line typescript/no-explicit-any
-  (await miniflare.dispatchFetch(`https://app.test${path}`, init)).json() as Promise<any>
+  (await fetch(new URL(path, await miniflare.ready), init)).json() as Promise<any>
 
 describe('Cloudflare Workers runtime', () => {
   it('sends, times out and refuses redirects', async () => {

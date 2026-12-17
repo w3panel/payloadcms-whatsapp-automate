@@ -32,9 +32,24 @@ const dbAdapter = async () => {
     case 'd1': {
       const { Miniflare } = await import('miniflare')
       const miniflare = new Miniflare({
-        d1Databases: ['D1'],
-        modules: true,
-        script: 'export default { fetch: () => new Response() }',
+        workers: [
+          {
+            config: {
+              name: 'd1',
+              compatibilityDate: '2025-08-15',
+              env: { D1: { type: 'd1', id: 'D1' } },
+              manifest: {
+                mainModule: 'index.js',
+                modules: {
+                  'index.js': {
+                    type: 'esm',
+                    contents: 'export default { fetch: () => new Response() }',
+                  },
+                },
+              },
+            },
+          },
+        ],
       })
       cleanups.push(() => miniflare.dispose())
       const { sqliteD1Adapter } = await importAdapter('@payloadcms/db-d1-sqlite')
