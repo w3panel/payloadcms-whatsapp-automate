@@ -44,7 +44,8 @@ const dbAdapter = async () => {
       const { mongooseAdapter } = await importAdapter('@payloadcms/db-mongodb')
       const database = new URL(url!)
       database.pathname = `/${id}`
-      return mongooseAdapter!({ url: database.toString() })
+      // Duplicates are stopped by unique indexes, which Payload otherwise builds in the background.
+      return mongooseAdapter!({ ensureIndexes: true, url: database.toString() })
     }
     case 'postgres': {
       const { postgresAdapter } = await importAdapter('@payloadcms/db-postgres')

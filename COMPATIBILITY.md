@@ -11,7 +11,7 @@ Payload 4 is not supported yet. Its beta changed the `definePlugin` signature.
 | Area | Tested | Not tested |
 | --- | --- | --- |
 | Payload | 3.92.0, 3.92.1, 3.97.0 | 4.x |
-| Database | SQLite, Cloudflare D1 (local), Postgres 16 | MongoDB: in the CI matrix, but CI has not run yet |
+| Database | SQLite, Cloudflare D1 (local), Postgres 16, MongoDB 7 (single server, with `ensureIndexes: true`) | MongoDB replica sets, where Payload uses transactions |
 | Runtime | Bun, and the Cloudflare Workers runtime without `nodejs_compat` | A deployed Worker |
 | Server | WhatsMate at commit `afb9351`, with a fake Meta API | Upstream Whatomate, QR-connected accounts, real delivery |
 

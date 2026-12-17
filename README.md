@@ -35,7 +35,11 @@ export default buildConfig({
 })
 ```
 
-The plugin adds two collections, so create and run a database migration. On the server, create the API key as a dedicated user with a small role, because a key has all the permissions of its user:
+The plugin adds two collections, so create and run a database migration.
+
+On MongoDB there is no migration to run, but Payload builds the unique indexes in the background at startup, and duplicates are not stopped until they exist. Set `ensureIndexes: true` on `mongooseAdapter` for the first start with the plugin, and do not turn off `autoIndex` unless you create the indexes yourself.
+
+On the server, create the API key as a dedicated user with a small role, because a key has all the permissions of its user:
 
 | Permission | Needed for |
 | --- | --- |
