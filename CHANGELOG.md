@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-18
+
 ### Added
 
 - WhatsApp number verification: `startWhatsAppVerification`, `checkWhatsAppVerification`, `receiveWhatsAppMessage` and the `verification` option. A person proves a number by sending a code to the business number
