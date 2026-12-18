@@ -1,5 +1,5 @@
 export { whatsappAutomate } from './plugin.js'
-export type { WhatsAppAutomateOptions } from './options.js'
+export type { WhatsAppAutomateOptions, WhatsAppLinkHandler } from './options.js'
 
 export { sendWhatsAppTemplate, sendWhatsAppText } from './outbox/enqueue.js'
 export type {
@@ -54,5 +54,7 @@ export type {
   StartWhatsAppVerificationArgs,
   StartWhatsAppVerificationResult,
 } from './verify/core.js'
+export { linkWhatsAppNumber } from './verify/link.js'
+export type { LinkWhatsAppNumberArgs, LinkWhatsAppNumberResult } from './verify/link.js'
 export { whatsappVerificationTool } from './verify/tool.js'
 export type { WhatsAppVerificationPurpose } from './collections/verifications.js'

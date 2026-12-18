@@ -22,7 +22,9 @@ export const whatsappAuthClient = () =>
             body,
             method: 'POST',
           })
-          if (result.data?.status === 'signed_in') $store.notify('$sessionSignal')
+          const status = result.data?.status
+          // Both change what the session holds: who is signed in, or the user's number.
+          if (status === 'signed_in' || status === 'linked') $store.notify('$sessionSignal')
           return result
         },
       },

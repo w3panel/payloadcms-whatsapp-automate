@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-18
+
+### Added
+
+- `verification.onLink` and `linkWhatsAppNumber`: a number is added to the account when the sender replies YES, with no step back in the browser. `whatsappPayloadAuth` does this by itself
+- The status endpoints answer `linked` or `number_in_use` for a link that is finished
+
+### Changed
+
+- `checkWhatsAppVerification` returns the purpose, user and phone of a `claimed` attempt
+- The better-auth client refreshes the session when a status poll answers `linked`
+
 ## [0.1.0-beta.3] - 2026-12-18
 
 ### Fixed

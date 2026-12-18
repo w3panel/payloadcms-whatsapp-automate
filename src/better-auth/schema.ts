@@ -33,10 +33,11 @@ export const attemptBody = schema<AttemptBody>(({ id, pollToken }) => {
 
 /** What `/whatsapp/status` answers. */
 export type WhatsAppStatusReply =
-  | { phone: string; status: 'verified' }
+  | { phone: string; status: 'linked' | 'verified' }
   | {
       status:
         | 'claimed'
+        | 'number_in_use'
         | 'expired'
         | 'no_account'
         | 'pending'

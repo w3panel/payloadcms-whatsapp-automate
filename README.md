@@ -208,10 +208,12 @@ It adds `phoneNumber` and `phoneNumberVerified` to the auth collection when they
 | Endpoint | Does |
 | --- | --- |
 | `/api/whatsapp-automate/auth/start` | `{ purpose }`: `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
-| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, or `no_account`. A link stops at `verified` with the masked number |
-| `/api/whatsapp-automate/auth/link` | `{ id, pollToken }`. Adds the number to the signed-in account: `linked` or `number_in_use` |
+| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, or `no_account`. A link ends in `linked` with the masked number, or `number_in_use` |
+| `/api/whatsapp-automate/auth/link` | `{ id, pollToken }`. Only needed when `status` answers `verified`: adds the number to the signed-in account |
 
 A sign-in runs the collection's `beforeLogin` and `afterLogin` hooks and uses its sessions and token lifetime. Only these endpoints can mark a number as proven: setting `phoneNumberVerified` through the API has no effect, and changing the number clears it.
+
+A link needs nothing more from the browser: the number is added to the account when the sender replies YES, and they are told so in the chat.
 
 Use this or the better-auth plugin, not both.
 
@@ -229,11 +231,25 @@ const authClient = createAuthClient({ plugins: [whatsappAuthClient()] })
 
 It uses the `phoneNumber` and `phoneNumberVerified` user fields from better-auth's phone number plugin, and stores a number as `+` and digits. Change these with `phoneField`, `verifiedField` and `formatPhone`.
 
+To finish a link when the sender replies YES, without a step back in the browser, say how a number is added to an account. When better-auth keeps its users in Payload:
+
+```ts
+import { linkWhatsAppNumber, whatsappAutomate } from '@wtree/payloadcms-whatsapp-automate'
+
+whatsappAutomate({
+  verification: {
+    onLink: ({ payload, phone, userId }) => linkWhatsAppNumber({ payload, phone, userId }),
+  },
+})
+```
+
+Without `onLink`, or when it throws, the page shows the number and calls `authClient.whatsapp.link`.
+
 | Call | Does |
 | --- | --- |
 | `authClient.whatsapp.start({ purpose })` | `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
-| `authClient.whatsapp.status({ id, pollToken })` | `pending`, `received`, `rejected`, `expired`, `claimed`. A sign-in ends in `signed_in`, with the session cookie set, or `no_account`. A link stops at `verified` with the masked number |
-| `authClient.whatsapp.link({ id, pollToken })` | Adds the number to the signed-in account: `linked` or `number_in_use` |
+| `authClient.whatsapp.status({ id, pollToken })` | `pending`, `received`, `rejected`, `expired`, `claimed`. A sign-in ends in `signed_in`, with the session cookie set, or `no_account`. A link ends in `linked` or `number_in_use` when `verification.onLink` is set, and otherwise stops at `verified` with the masked number |
+| `authClient.whatsapp.link({ id, pollToken })` | Only needed when `status` answers `verified`: adds the number to the signed-in account |
 
 An account is found only by a number already proven on it. A number nobody has gets `no_account`, and creating the account is left to your app. A number typed on another account but never proven there is removed from it when someone else proves it.
 
