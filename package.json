@@ -1,6 +1,6 @@
 {
   "name": "@wtree/payloadcms-whatsapp-automate",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "description": "Connects Payload CMS to a WhatsMate or Whatomate server: durable WhatsApp sending, signed webhooks and chatbot tools",
   "keywords": [
     "payload",

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-18
+
+### Fixed
+
+- better-auth: `authClient.whatsapp.start`, `.status` and `.link` now have typed request bodies
+- better-auth: the client refreshed the session after every status poll. It now does so only when a poll signs the person in, and after `link`
+
 ## [0.1.0-beta.2] - 2026-12-18
 
 ### Added
