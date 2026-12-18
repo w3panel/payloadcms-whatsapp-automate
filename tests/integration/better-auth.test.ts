@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { betterAuth } from 'better-auth'
 import { memoryAdapter } from 'better-auth/adapters/memory'
+import { createAuthClient } from 'better-auth/client'
 import { phoneNumber } from 'better-auth/plugins'
 import { receiveWhatsAppMessage } from '../../src'
 import { whatsappAuth } from '../../src/better-auth'
+import { whatsappAuthClient } from '../../src/better-auth/client'
 import { PHONE, startApp, type TestApp } from './harness'
 
 const ORIGIN = 'https://app.test'
@@ -66,7 +68,7 @@ const setup = async () => {
   const send = (code: string, phone = PHONE) =>
     receiveWhatsAppMessage({ payload: app.payload, phone, text: code })
 
-  return { browser, send, signUp, user }
+  return { auth, browser, send, signUp, user }
 }
 
 describe('better-auth plugin', () => {
@@ -161,5 +163,58 @@ describe('better-auth plugin', () => {
     expect((await call('/whatsapp/status', { id: 'x', pollToken: 'y' })).body).toEqual({
       status: 'unknown',
     })
+  })
+
+  it('has a typed client that refreshes the session only when it signs in', async () => {
+    const { auth, send, signUp } = await setup()
+    await signUp('asha@example.com', { number: `+${PHONE}`, verified: true })
+
+    let cookie = ''
+    const client = createAuthClient({
+      baseURL: ORIGIN,
+      fetchOptions: {
+        customFetchImpl: async (input, init) => {
+          const headers = new Headers(init?.headers)
+          headers.set('Origin', ORIGIN)
+          if (cookie) headers.set('Cookie', cookie)
+          const response = await auth.handler(new Request(input, { ...init, headers }))
+          const set = response.headers.getSetCookie().map((value) => value.split(';')[0])
+          if (set.length) cookie = set.join('; ')
+          return response
+        },
+      },
+      plugins: [whatsappAuthClient()],
+    })
+    let refreshes = 0
+    client.$store.listen('$sessionSignal', () => {
+      refreshes += 1
+    })
+    // The store calls a new listener once straight away.
+    refreshes = 0
+
+    // @ts-expect-error The body is typed: an unknown purpose does not compile.
+    expect((await client.whatsapp.start({ purpose: 'admin' })).error?.status).toBe(400)
+    const { data: started } = await client.whatsapp.start({ purpose: 'sign-in' })
+    const mine = { id: started!.id, pollToken: started!.pollToken }
+
+    expect((await client.whatsapp.status(mine)).data).toEqual({ status: 'pending' })
+    expect((await client.whatsapp.status(mine)).data).toEqual({ status: 'pending' })
+    expect(refreshes).toBe(0)
+
+    await send(started!.code)
+    const done = await client.whatsapp.status(mine)
+    expect(done.data).toEqual({ status: 'signed_in' })
+    expect(refreshes).toBe(1)
+    expect((await client.getSession()).data?.user.email).toBe('asha@example.com')
+
+    const { data: linking } = await client.whatsapp.start({ purpose: 'link' })
+    await send(linking!.code, OTHER_PHONE)
+    const link = { id: linking!.id, pollToken: linking!.pollToken }
+    expect((await client.whatsapp.status(link)).data?.status).toBe('verified')
+    expect(refreshes).toBe(1)
+    expect((await client.whatsapp.link(link)).data?.status).toBe('linked')
+    // better-auth signals its own listeners a moment after the call returns.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(refreshes).toBe(2)
   })
 })
