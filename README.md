@@ -193,6 +193,28 @@ A chatbot on the same number also sees these messages. To have a flow answer the
 
 A sender whose number WhatsApp hides (an ID ending in `@lid`) cannot be verified.
 
+### With Payload's own auth
+
+```ts
+import { whatsappPayloadAuth } from '@wtree/payloadcms-whatsapp-automate/payload-auth'
+
+buildConfig({
+  plugins: [whatsappAutomate({ verification: { ... } }), whatsappPayloadAuth({ collection: 'users' })],
+})
+```
+
+It adds `phoneNumber` and `phoneNumberVerified` to the auth collection when they are missing (create a migration), and three endpoints. Send JSON with `POST`:
+
+| Endpoint | Does |
+| --- | --- |
+| `/api/whatsapp-automate/auth/start` | `{ purpose }`: `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, or `no_account`. A link stops at `verified` with the masked number |
+| `/api/whatsapp-automate/auth/link` | `{ id, pollToken }`. Adds the number to the signed-in account: `linked` or `number_in_use` |
+
+A sign-in runs the collection's `beforeLogin` and `afterLogin` hooks and uses its sessions and token lifetime. Only these endpoints can mark a number as proven: setting `phoneNumberVerified` through the API has no effect, and changing the number clears it.
+
+Use this or the better-auth plugin, not both.
+
 ### With better-auth
 
 ```ts

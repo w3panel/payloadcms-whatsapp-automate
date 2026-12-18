@@ -4,6 +4,7 @@ import { APIError, createAuthEndpoint, getSessionFromCtx } from 'better-auth/api
 import { setSessionCookie } from 'better-auth/cookies'
 import { maskPhone } from '../privacy.js'
 import { checkWhatsAppVerification, startWhatsAppVerification } from '../verify/core.js'
+import { describeDevice } from '../verify/device.js'
 
 export type WhatsAppAuthOptions = {
   /** The Payload instance that has the `whatsappAutomate` plugin with `verification` set. */
@@ -17,35 +18,6 @@ export type WhatsAppAuthOptions = {
 }
 
 type UserRow = Record<string, unknown> & { id: string }
-
-/** "Chrome on Windows" from a User-Agent, for the confirmation message. Rough on purpose. */
-const describeDevice = (userAgent: null | string): string | undefined => {
-  if (!userAgent) return undefined
-  const browser = /Edg\//.test(userAgent)
-    ? 'Edge'
-    : /OPR\//.test(userAgent)
-      ? 'Opera'
-      : /Firefox\//.test(userAgent)
-        ? 'Firefox'
-        : /Chrome\//.test(userAgent)
-          ? 'Chrome'
-          : /Safari\//.test(userAgent)
-            ? 'Safari'
-            : undefined
-  const system = /iPhone|iPad/.test(userAgent)
-    ? 'iPhone or iPad'
-    : /Android/.test(userAgent)
-      ? 'Android'
-      : /Windows/.test(userAgent)
-        ? 'Windows'
-        : /Mac OS X/.test(userAgent)
-          ? 'Mac'
-          : /Linux/.test(userAgent)
-            ? 'Linux'
-            : undefined
-  if (browser && system) return `${browser} on ${system}`
-  return browser ?? system
-}
 
 const attempt = (body: unknown): { id: string; pollToken: string } => {
   const { id, pollToken } = (body ?? {}) as Record<string, unknown>

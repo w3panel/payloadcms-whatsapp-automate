@@ -16,6 +16,11 @@ export default defineConfig([
   },
   {
     ...shared,
+    input: { 'payload-auth': 'src/payload-auth/index.ts' },
+    external: [/^payload(\/|$)/],
+  },
+  {
+    ...shared,
     input: { 'better-auth-client': 'src/better-auth/client.ts' },
     external: [/^better-auth(\/|$)/],
   },

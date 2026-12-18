@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - WhatsApp number verification: `startWhatsAppVerification`, `checkWhatsAppVerification`, `receiveWhatsAppMessage` and the `verification` option. A person proves a number by sending a code to the business number
 - `whatsappVerificationTool()` for chatbot flows that answer verification messages themselves
+- `./payload-auth`: `whatsappPayloadAuth()`, the same sign-in and linking with Payload's own auth collection and cookie
 - `./better-auth` and `./better-auth/client`: sign in with WhatsApp and link a number to an account. `better-auth` is an optional peer dependency
 
 ### Changed

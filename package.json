@@ -38,6 +38,11 @@
       "import": "./dist/index.mjs",
       "default": "./dist/index.mjs"
     },
+    "./payload-auth": {
+      "types": "./dist/payload-auth/index.d.ts",
+      "import": "./dist/payload-auth.mjs",
+      "default": "./dist/payload-auth.mjs"
+    },
     "./better-auth": {
       "types": "./dist/better-auth/index.d.ts",
       "import": "./dist/better-auth.mjs",
