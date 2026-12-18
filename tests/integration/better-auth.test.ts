@@ -14,8 +14,21 @@ const OTHER_PHONE = '919811111111'
 let app: TestApp
 afterEach(() => app.destroy())
 
-const setup = async () => {
-  app = await startApp({ verification: { appName: 'HappenCare', confirm: false } })
+const setup = async (linkOnYes = false) => {
+  // The users live in better-auth's own database here, so the app says how a number is added.
+  let link: (userId: string, phone: string) => Promise<void> = async () => {}
+  app = await startApp({
+    verification: {
+      appName: 'HappenCare',
+      confirm: false,
+      onLink: linkOnYes
+        ? async ({ phone, userId }) => {
+            await link(userId, phone)
+            return 'linked' as const
+          }
+        : undefined,
+    },
+  })
   const auth = betterAuth({
     baseURL: ORIGIN,
     database: memoryAdapter({ account: [], session: [], user: [], verification: [] }),
@@ -24,6 +37,12 @@ const setup = async () => {
     secret: 'better-auth-secret-0123456789abcdef',
   })
   const context = await auth.$context
+  link = async (userId, phone) => {
+    await context.internalAdapter.updateUser(userId, {
+      phoneNumber: `+${phone}`,
+      phoneNumberVerified: true,
+    })
+  }
 
   /** One browser: keeps the cookies it is given. */
   const browser = () => {
@@ -153,6 +172,20 @@ describe('better-auth plugin', () => {
     await send(second.code, OTHER_PHONE)
     const again = { id: second.id, pollToken: second.pollToken }
     expect((await asha.call('/whatsapp/link', again)).body.status).toBe('linked')
+  })
+
+  it('reports a link that the sender finished in WhatsApp', async () => {
+    const { send, signUp, user } = await setup(true)
+    const { call, id } = await signUp('asha@example.com')
+
+    const { body: started } = await call('/whatsapp/start', { purpose: 'link' })
+    expect((await send(started.code)).reply).toBe(
+      'Done. This WhatsApp number is now connected to HappenCare.',
+    )
+    expect(await user(id)).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })
+    expect(
+      (await call('/whatsapp/status', { id: started.id, pollToken: started.pollToken })).body,
+    ).toEqual({ phone: '********3210', status: 'linked' })
   })
 
   it('rejects bad input', async () => {

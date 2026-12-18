@@ -126,9 +126,42 @@ const INVALID =
 const DONE = 'Confirmed. Go back to your browser to continue.'
 
 /**
+ * What to tell the sender once their number is proven. A link is finished here when the app
+ * gave `onLink`, so the sender has nothing left to do. A sign-in always ends in the browser,
+ * which is where the session has to land.
+ */
+const finish = async (
+  payload: Payload,
+  { appName, onLink }: Verification,
+  attempt: Pick<WhatsAppVerificationDoc, 'id' | 'purpose' | 'userId'>,
+  phone: string,
+): Promise<string> => {
+  if (attempt.purpose !== 'link' || !onLink || !attempt.userId) return DONE
+  let result: 'linked' | 'number_in_use'
+  try {
+    result = await onLink({ payload, phone, userId: attempt.userId })
+  } catch (error) {
+    // The attempt stays `verified`, so the page that started it can still finish the link.
+    payload.logger.error({ err: error, msg: 'Could not link a verified WhatsApp number' })
+    return DONE
+  }
+  await updateIf<WhatsAppVerificationDoc>(
+    payload,
+    VERIFICATIONS,
+    { and: [{ id: { equals: attempt.id } }, { status: { equals: 'verified' } }] },
+    { status: 'claimed' },
+  )
+  return result === 'linked'
+    ? `Done. This WhatsApp number is now connected to ${appName}.`
+    : `This WhatsApp number is already connected to another ${appName} account, so nothing was changed.`
+}
+
+/**
  * Looks at one incoming WhatsApp message. A message with a code proves the sender's number for
  * that attempt. With `confirm` on, the sender is first told what the code does and must reply
  * YES, which stops someone being talked into sending a stranger's code.
+ *
+ * With `onLink` set, a link is completed here and the sender is told so.
  *
  * Safe to call again for the same message: the answer is the same.
  */
@@ -138,7 +171,8 @@ export const receiveWhatsAppMessage = async ({
   phone,
   text,
 }: ReceiveWhatsAppMessageArgs): Promise<ReceiveWhatsAppMessageResult> => {
-  const { appName, confirm, prefix } = settings(payload)
+  const verification = settings(payload)
+  const { appName, confirm, prefix } = verification
   const code = new RegExp(`(?:^|[^A-Z0-9])(${prefix}-[A-Z2-9]{${CODE_LENGTH}})(?![A-Z0-9])`, 'i')
     .exec(text)?.[1]
     ?.toUpperCase()
@@ -179,7 +213,12 @@ export const receiveWhatsAppMessage = async ({
         { and: [{ id: { equals: found.id } }, { status: { equals: 'pending' } }] },
         { contactId, phone: sender, status: confirm ? 'received' : 'verified' },
       )
-      if (updated) return { handled: true, reply: confirm ? prompt : DONE }
+      if (updated) {
+        return {
+          handled: true,
+          reply: confirm ? prompt : await finish(payload, verification, found, sender),
+        }
+      }
     }
     // The same message again, or a second one from the same sender.
     const current =
@@ -221,7 +260,10 @@ export const receiveWhatsAppMessage = async ({
   if (!updated) return { handled: false }
   return {
     handled: true,
-    reply: answer === 'yes' ? DONE : 'Cancelled. Nothing was changed and nobody was signed in.',
+    reply:
+      answer === 'yes'
+        ? await finish(payload, verification, waiting, sender)
+        : 'Cancelled. Nothing was changed and nobody was signed in.',
   }
 }
 
@@ -244,7 +286,14 @@ export type CheckWhatsAppVerificationResult =
       status: 'verified'
       userId?: string
     }
-  | { status: 'claimed' | 'expired' | 'pending' | 'received' | 'rejected' | 'unknown' }
+  | {
+      /** For a link, so the page can tell whether the number was added. */
+      phone?: string
+      purpose?: WhatsAppVerificationPurpose
+      status: 'claimed'
+      userId?: string
+    }
+  | { status: 'expired' | 'pending' | 'received' | 'rejected' | 'unknown' }
 
 /** Reads where an attempt stands, for the browser that started it. */
 export const checkWhatsAppVerification = async ({
@@ -266,7 +315,15 @@ export const checkWhatsAppVerification = async ({
   ]
   const found = await findOne<WhatsAppVerificationDoc>({ payload }, VERIFICATIONS, { and: mine })
   if (!found) return { status: 'unknown' }
-  if (found.status === 'claimed' || found.status === 'rejected') return { status: found.status }
+  if (found.status === 'rejected') return { status: 'rejected' }
+  if (found.status === 'claimed') {
+    return {
+      phone: found.phone ?? undefined,
+      purpose: found.purpose,
+      status: 'claimed',
+      userId: found.userId ?? undefined,
+    }
+  }
   if (found.expiresAt <= new Date().toISOString()) return { status: 'expired' }
   if (found.status !== 'verified' || !found.phone) {
     return { status: found.status === 'received' ? 'received' : 'pending' }

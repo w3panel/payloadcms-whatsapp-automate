@@ -1,4 +1,4 @@
-import type { Access } from 'payload'
+import type { Access, Payload } from 'payload'
 import type { WhatsMateClientOptions } from './client.js'
 import type { WhatsAppEventHandlers } from './events.js'
 import type { WhatsAppTool } from './tools.js'
@@ -65,6 +65,12 @@ export type WhatsAppAutomateOptions = {
     confirm?: boolean
     /** The business WhatsApp number, with country code. Used to build the `wa.me` link. */
     number?: string
+    /**
+     * Adds a proven number to the account as soon as the sender confirms, so nobody has to go
+     * back to the page that started. Usually `linkWhatsAppNumber`. `whatsappPayloadAuth` sets
+     * it for you. Without it, or when it throws, the page finishes the link itself.
+     */
+    onLink?: WhatsAppLinkHandler
     /** Minutes a code works for. Default 10. */
     ttlMinutes?: number
   }
@@ -73,6 +79,14 @@ export type WhatsAppAutomateOptions = {
     secret?: string
   }
 }
+
+export type WhatsAppLinkHandler = (args: {
+  payload: Payload
+  /** The proven number: digits with the country code, without `+`. */
+  phone: string
+  /** The account that started the attempt. */
+  userId: string
+}) => 'linked' | 'number_in_use' | Promise<'linked' | 'number_in_use'>
 
 export type Runtime = {
   account?: string
@@ -92,6 +106,7 @@ export type Runtime = {
     confirm: boolean
     /** Digits only. */
     number?: string
+    onLink?: WhatsAppLinkHandler
     prefix: string
     ttlMs: number
   }
@@ -187,6 +202,7 @@ export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
       autoReply: verification.autoReply ?? true,
       confirm: verification.confirm ?? true,
       number,
+      onLink: verification.onLink,
       prefix,
       ttlMs: ttlMinutes * 60_000,
     },

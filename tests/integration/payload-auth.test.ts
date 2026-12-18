@@ -9,9 +9,9 @@ const PASSWORD = 'correct-horse-battery'
 let app: TestApp
 afterEach(() => app.destroy())
 
-const setup = async () => {
+const setup = async (verification: object = {}) => {
   app = await startApp(
-    { verification: { appName: 'HappenCare', confirm: false } },
+    { verification: { appName: 'HappenCare', confirm: false, ...verification } },
     [],
     [whatsappPayloadAuth()],
   )
@@ -117,7 +117,7 @@ describe('Payload auth plugin', () => {
     expect((await call('start', { purpose: 'link' })).status).toBe(401)
   })
 
-  it('links a number after the page confirms it, taking it from an unproven holder', async () => {
+  it('links a number when the sender confirms, taking it from an unproven holder', async () => {
     const { createUser, send, signedIn, user } = await setup()
     const squatter = await createUser('squatter@example.com', {
       number: `+${PHONE}`,
@@ -127,31 +127,56 @@ describe('Payload auth plugin', () => {
 
     const { body: started } = await call('start', { purpose: 'link' })
     const mine = { id: started.id, pollToken: started.pollToken }
-    await send(started.code)
-    expect((await call('status', mine)).body).toEqual({ phone: '********3210', status: 'verified' })
-    expect((await call('link', mine)).body).toEqual({ phone: '********3210', status: 'linked' })
+    // Nothing more is asked of the browser: the message itself finishes the link.
+    expect((await send(started.code)).reply).toBe(
+      'Done. This WhatsApp number is now connected to HappenCare.',
+    )
     expect(await user(id)).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })
     expect((await user(squatter)).phoneNumber).toBeNull()
+    expect((await call('status', mine)).body).toEqual({ phone: '********3210', status: 'linked' })
     expect((await call('link', mine)).body).toEqual({ status: 'claimed' })
   })
 
-  it('refuses a number proven on another account, and another account using the attempt', async () => {
+  it('refuses a number proven on another account', async () => {
     const { createUser, send, signedIn, user } = await setup()
     await createUser('owner@example.com', { number: `+${PHONE}`, verified: true })
     const asha = await signedIn('asha@example.com')
-    const other = await signedIn('other@example.com')
 
     const first = (await asha.call('start', { purpose: 'link' })).body
-    await send(first.code)
+    expect((await send(first.code)).reply).toContain('already connected to another')
     const mine = { id: first.id, pollToken: first.pollToken }
-    expect((await other.call('link', mine)).status).toBe(403)
-    expect((await asha.call('link', mine)).body).toEqual({ status: 'number_in_use' })
+    expect((await asha.call('status', mine)).body).toEqual({ status: 'number_in_use' })
     expect((await user(asha.id)).phoneNumber).toBeFalsy()
 
     const second = (await asha.call('start', { purpose: 'link' })).body
     await send(second.code, OTHER_PHONE)
     const again = { id: second.id, pollToken: second.pollToken }
-    expect((await asha.call('link', again)).body.status).toBe('linked')
+    expect((await asha.call('status', again)).body.status).toBe('linked')
+  })
+
+  it('leaves the link to the page when the app handles linking and fails', async () => {
+    const { send, signedIn, user } = await setup({
+      onLink: () => {
+        throw new Error('database is away')
+      },
+    })
+    const asha = await signedIn('asha@example.com')
+    const other = await signedIn('other@example.com')
+
+    const started = (await asha.call('start', { purpose: 'link' })).body
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await send(started.code)).reply).toBe('Confirmed. Go back to your browser to continue.')
+    expect((await asha.call('status', mine)).body).toEqual({
+      phone: '********3210',
+      status: 'verified',
+    })
+    // Only the account that started it, so a leaked token cannot move the number elsewhere.
+    expect((await other.call('link', mine)).status).toBe(403)
+    expect((await asha.call('link', mine)).body).toEqual({
+      phone: '********3210',
+      status: 'linked',
+    })
+    expect(await user(asha.id)).toMatchObject({ phoneNumberVerified: true })
   })
 
   it('lets nobody mark a number as proven through the API', async () => {

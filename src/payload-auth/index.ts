@@ -15,6 +15,9 @@ import { json, readBody } from '../http.js'
 import { maskPhone } from '../privacy.js'
 import { checkWhatsAppVerification, startWhatsAppVerification } from '../verify/core.js'
 import { describeDevice } from '../verify/device.js'
+import { hasWhatsAppNumber, linkWhatsAppNumber } from '../verify/link.js'
+import { PLUGIN_SLUG } from '../runtime.js'
+import type { Runtime } from '../options.js'
 
 export type WhatsAppPayloadAuthOptions = {
   /** The auth collection people sign in to. Default: the admin user collection. */
@@ -55,7 +58,9 @@ const attempt = async (
  * - `POST /api/whatsapp-automate/auth/start` with `{ purpose: 'sign-in' | 'link' }`
  * - `POST /api/whatsapp-automate/auth/status` with `{ id, pollToken }`. A sign-in ends here, in
  *   `signed_in` with Payload's auth cookie set, or `no_account`
- * - `POST /api/whatsapp-automate/auth/link` with `{ id, pollToken }`, for the signed-in user
+ * - `POST /api/whatsapp-automate/auth/link` with `{ id, pollToken }`, for the signed-in user.
+ *   Rarely needed: a link is finished when the sender replies YES, and `status` then answers
+ *   `linked` or `number_in_use`
  */
 export const whatsappPayloadAuth =
   (options: WhatsAppPayloadAuthOptions = {}): Plugin =>
@@ -64,6 +69,21 @@ export const whatsappPayloadAuth =
     const phoneField = options.phoneField ?? 'phoneNumber'
     const verifiedField = options.verifiedField ?? 'phoneNumberVerified'
     const formatPhone = options.formatPhone ?? ((digits: string) => `+${digits}`)
+
+    const fields = {
+      collection: slug,
+      context: { [PROVEN]: true },
+      formatPhone,
+      phoneField,
+      verifiedField,
+    }
+    // A link is finished by the sender's YES, unless the app set its own way.
+    const entry = config.custom?.[PLUGIN_SLUG] as { getRuntime?: () => Runtime } | undefined
+    const verification = entry?.getRuntime?.().verification
+    if (verification && !verification.onLink) {
+      verification.onLink = ({ payload, phone, userId }) =>
+        linkWhatsAppNumber({ ...fields, payload, phone, userId })
+    }
 
     const target = config.collections?.find((collection) => collection.slug === slug)
     if (!target?.auth) {
@@ -134,8 +154,23 @@ export const whatsappPayloadAuth =
         const mine = await attempt(req)
         if (!mine) return json({ error: 'id and pollToken are required' }, 400)
         const state = await checkWhatsAppVerification({ ...mine, payload })
+        // A link the sender's YES already finished, or one this page finished earlier.
+        if (state.status === 'claimed' && state.purpose === 'link' && state.phone && state.userId) {
+          const linked = await hasWhatsAppNumber({
+            ...fields,
+            payload,
+            phone: state.phone,
+            req,
+            userId: state.userId,
+          })
+          return json(
+            linked
+              ? { phone: maskPhone(state.phone), status: 'linked' }
+              : { status: 'number_in_use' },
+          )
+        }
         if (state.status !== 'verified') return json({ status: state.status })
-        // A link waits for the person to see the number and agree.
+        // Only when the YES could not finish it: the page asks the person and calls `link`.
         if (state.purpose === 'link') {
           return json({ phone: maskPhone(state.phone), status: 'verified' })
         }
@@ -210,35 +245,14 @@ export const whatsappPayloadAuth =
         const claimed = await checkWhatsAppVerification({ ...mine, claim: true, payload })
         if (claimed.status !== 'verified') return json({ status: claimed.status })
 
-        const phone = formatPhone(claimed.phone)
-        const holders = await payload.find({
-          collection: slug,
-          depth: 0,
-          overrideAccess: true,
-          pagination: false,
+        const result = await linkWhatsAppNumber({
+          ...fields,
+          payload,
+          phone: claimed.phone,
           req,
-          where: { [phoneField]: { equals: phone } },
+          userId: user.id,
         })
-        for (const holder of holders.docs as Record<string, unknown>[]) {
-          if (String(holder.id) === String(user.id)) continue
-          if (holder[verifiedField] === true) return json({ status: 'number_in_use' })
-          // Typed in on another account but never proven there, so it gives way to the proof.
-          await payload.update({
-            id: holder.id as number | string,
-            collection: slug,
-            data: { [phoneField]: null },
-            overrideAccess: true,
-            req,
-          })
-        }
-        await payload.update({
-          id: user.id,
-          collection: slug,
-          context: { [PROVEN]: true },
-          data: { [phoneField]: phone, [verifiedField]: true },
-          overrideAccess: true,
-          req,
-        })
+        if (result === 'number_in_use') return json({ status: 'number_in_use' })
         return json({ phone: maskPhone(claimed.phone), status: 'linked' })
       },
     }

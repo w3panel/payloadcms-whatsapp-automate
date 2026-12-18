@@ -26,8 +26,10 @@ type UserRow = Record<string, unknown> & { id: string }
  * Sign in with WhatsApp, and add a WhatsApp number to a signed-in account, for better-auth.
  *
  * The browser calls `start`, shows the link, and polls `status`. A sign-in completes inside
- * `status`, which sets the session cookie for the browser that started. A link stops at
- * `verified` so the page can show the number, and completes with `link`.
+ * `status`, which sets the session cookie for the browser that started. A link is finished by
+ * the sender's YES when the `verification.onLink` option is set (usually to
+ * `linkWhatsAppNumber`), and `status` then answers `linked` or `number_in_use`. Without it, a
+ * link stops at `verified` and the page completes it with `link`.
  *
  * An account is found only by a number already proven on it. A number nobody has is answered
  * with `no_account`: creating accounts is left to the app.
@@ -64,8 +66,30 @@ export const whatsappAuth = (options: WhatsAppAuthOptions) => {
           const payload = await options.getPayload()
           const mine = ctx.body
           const state = await checkWhatsAppVerification({ ...mine, payload })
+          // A link the sender's YES already finished, or one this page finished earlier.
+          if (
+            state.status === 'claimed' &&
+            state.purpose === 'link' &&
+            state.phone &&
+            state.userId
+          ) {
+            const holders = await ctx.context.adapter.findMany<UserRow>({
+              model: 'user',
+              where: [
+                { field: 'id', value: state.userId },
+                { field: phoneField, value: formatPhone(state.phone) },
+                { field: verifiedField, value: true },
+              ],
+              limit: 1,
+            })
+            return ctx.json(
+              holders.length > 0
+                ? { phone: maskPhone(state.phone), status: 'linked' as const }
+                : { status: 'number_in_use' as const },
+            )
+          }
           if (state.status !== 'verified') return ctx.json({ status: state.status })
-          // A link waits for the person to see the number and agree.
+          // Only when the YES could not finish it: the page asks the person and calls `link`.
           if (state.purpose === 'link') {
             return ctx.json({ phone: maskPhone(state.phone), status: 'verified' as const })
           }

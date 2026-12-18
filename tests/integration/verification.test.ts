@@ -55,8 +55,9 @@ describe('WhatsApp verification', () => {
       status: 'verified',
       userId: '7',
     })
-    expect(await check(attempt, true)).toEqual({ status: 'claimed' })
-    expect(await check(attempt)).toEqual({ status: 'claimed' })
+    expect((await check(attempt, true)).status).toBe('claimed')
+    // Reading a used result says what it was for, never `verified` again.
+    expect(await check(attempt)).toMatchObject({ status: 'claimed', userId: '7' })
   })
 
   it('lets the sender refuse', async () => {
@@ -128,6 +129,35 @@ describe('WhatsApp verification', () => {
     const stored = JSON.stringify(await app.find('whatsapp-verifications'))
     expect(stored).not.toContain(attempt.code)
     expect(stored).not.toContain(attempt.pollToken)
+  })
+
+  it('finishes a link when the sender says YES, and tells them so', async () => {
+    const linked: object[] = []
+    await start({
+      onLink: ({ phone, userId }: { phone: string; userId: string }) => {
+        linked.push({ phone, userId })
+        return 'linked'
+      },
+    })
+    const attempt = await begin('link', 7)
+    expect((await receive(attempt.code)).reply).toContain('Reply YES to confirm')
+    expect(linked).toEqual([])
+    expect((await receive('yes')).reply).toBe(
+      'Done. This WhatsApp number is now connected to HappenCare.',
+    )
+    expect(linked).toEqual([{ phone: PHONE, userId: '7' }])
+    // Used up, and the page can read who and what it was for.
+    expect(await check(attempt)).toEqual({
+      phone: PHONE,
+      purpose: 'link',
+      status: 'claimed',
+      userId: '7',
+    })
+    // A sign-in still ends in the browser.
+    const signIn = await begin()
+    await receive(signIn.code)
+    expect((await receive('YES')).reply).toBe('Confirmed. Go back to your browser to continue.')
+    expect(linked).toHaveLength(1)
   })
 
   it('needs the user for a link, and the option to be set', async () => {
