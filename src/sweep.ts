@@ -3,7 +3,14 @@ import type { WhatsAppEventDoc } from './collections/events.js'
 import type { WhatsAppMessageDoc } from './collections/messages.js'
 import type { Runtime } from './options.js'
 import { queueCheck, queueSend } from './outbox/deliver.js'
-import { EVENTS, isoAfter, MESSAGES, PROCESS_EVENT_TASK, STALE_MS } from './runtime.js'
+import {
+  EVENTS,
+  isoAfter,
+  MESSAGES,
+  PROCESS_EVENT_TASK,
+  STALE_MS,
+  VERIFICATIONS,
+} from './runtime.js'
 import { updateIf } from './store.js'
 
 const BATCH = 50
@@ -71,6 +78,13 @@ export const sweep = async (payload: Payload, runtime: Runtime): Promise<void> =
       })
     }
   }
+
+  // A verification is useless once it has expired, and it holds a phone number.
+  await payload.delete({
+    collection: VERIFICATIONS,
+    overrideAccess: true,
+    where: { expiresAt: { less_than: isoAfter(-DAY_MS) } },
+  })
 
   const { eventsDays, messagesDays } = runtime.retention
   const expired: [string, number | undefined, string[]][] = [

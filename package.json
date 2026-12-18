@@ -1,6 +1,6 @@
 {
   "name": "@wtree/payloadcms-whatsapp-automate",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "description": "Connects Payload CMS to a WhatsMate or Whatomate server: durable WhatsApp sending, signed webhooks and chatbot tools",
   "keywords": [
     "payload",
@@ -37,6 +37,21 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs",
       "default": "./dist/index.mjs"
+    },
+    "./payload-auth": {
+      "types": "./dist/payload-auth/index.d.ts",
+      "import": "./dist/payload-auth.mjs",
+      "default": "./dist/payload-auth.mjs"
+    },
+    "./better-auth": {
+      "types": "./dist/better-auth/index.d.ts",
+      "import": "./dist/better-auth.mjs",
+      "default": "./dist/better-auth.mjs"
+    },
+    "./better-auth/client": {
+      "types": "./dist/better-auth/client.d.ts",
+      "import": "./dist/better-auth-client.mjs",
+      "default": "./dist/better-auth-client.mjs"
     }
   },
   "sideEffects": false,
@@ -58,7 +73,13 @@
     "prepublishOnly": "bun run test && bun run build && bun run check:package"
   },
   "peerDependencies": {
+    "better-auth": "^1.7.0",
     "payload": "^3.92.0"
+  },
+  "peerDependenciesMeta": {
+    "better-auth": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=24.22.1"
@@ -74,6 +95,7 @@
     "@payloadcms/db-sqlite": "3.96.0",
     "@types/bun": "^1.3.10",
     "@types/node": "^26.6.12",
+    "better-auth": "1.7.14",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
     "miniflare": "^5",

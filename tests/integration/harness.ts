@@ -5,6 +5,7 @@ import {
   type Endpoint,
   getPayload,
   type Payload,
+  type Plugin,
   type Where,
 } from 'payload'
 import { whatsappAutomate, type WhatsAppAutomateOptions } from '../../src'
@@ -91,6 +92,7 @@ export type TestApp = {
 export const startApp = async (
   options: Partial<WhatsAppAutomateOptions> = {},
   collections: CollectionConfig[] = [],
+  plugins: Plugin[] = [],
 ): Promise<TestApp> => {
   instance++
   const server = createFakeServer()
@@ -110,11 +112,13 @@ export const startApp = async (
           ...options.connection,
         },
       }),
+      ...plugins,
     ],
     secret: 'integration-secret-0123456789abcdef',
     telemetry: false,
   })
-  const payload = await getPayload({ config, key: `integration-${instance}` })
+  const key = `integration-${instance}`
+  const payload = await getPayload({ config, key })
 
   const find: TestApp['find'] = async (collection, where) =>
     (
@@ -166,7 +170,12 @@ export const startApp = async (
       ({ path: pattern }) => pattern === path || pattern.replace(':name', name!) === path,
     )
     if (!endpoint) return new Response(null, { status: 404 })
-    const req = await createPayloadRequest({ config: Promise.resolve(config), request })
+    // The same instance, so the request is authenticated against this app's database.
+    const req = await createPayloadRequest({
+      config: Promise.resolve(config),
+      payloadInstanceCacheKey: key,
+      request,
+    })
     req.payload = payload
     req.routeParams = { name }
     return endpoint.handler(req)

@@ -159,6 +159,84 @@ In the flow's API step, call `POST /api/whatsapp-automate/tools/order-status` wi
 
 A tool runs for the flow, not for a signed-in person, and `payload.find` in it bypasses access control. Return only what the person in the chat may see. The flow puts values into the JSON body as they are, so free text with a quote in it makes the request invalid.
 
+## Verify a number and sign in with WhatsApp
+
+A person proves a WhatsApp number by sending a code **to** your business number. Nothing is sent to them first, so it costs nothing and works on a number connected by QR, which cannot send templates.
+
+```ts
+whatsappAutomate({
+  // ...
+  verification: { appName: 'HappenCare', codePrefix: 'HC', number: process.env.WHATSAPP_NUMBER },
+})
+```
+
+This adds the `whatsapp-verifications` collection, so create a migration after upgrading. It is added whether or not `verification` is set.
+
+1. Your page calls `startWhatsAppVerification` and shows `link` (it opens WhatsApp with the message filled in) and `code`.
+2. The person sends the message. The plugin reads it from the `message.incoming` webhook and asks them to reply YES, naming what the code does and on which device.
+3. Your page polls `checkWhatsAppVerification` until it answers `verified` with the phone number.
+
+```ts
+const started = await startWhatsAppVerification({ payload, purpose: 'sign-in', device: 'Chrome on Windows' })
+// Later, from the same browser:
+const result = await checkWhatsAppVerification({ payload, id: started.id, pollToken: started.pollToken, claim: true })
+if (result.status === 'verified') {
+  // result.phone is proven. `claim` makes this answer come once.
+}
+```
+
+Keep `pollToken` with the browser that started and out of URLs. It is what stops anyone else from collecting the result.
+
+The YES step is on by default. Without it, someone talked into sending a stranger's code would sign that stranger in to their own account. Turn it off with `confirm: false` only when the number is not used to sign in.
+
+A chatbot on the same number also sees these messages. To have a flow answer them instead, set `autoReply: false`, add `whatsappVerificationTool()` to `tools.items`, and call it first for every incoming message with `{ "phone": "{{phone_number}}", "message": "{{user_message}}" }`. Send its `reply` when `handled` is true.
+
+A sender whose number WhatsApp hides (an ID ending in `@lid`) cannot be verified.
+
+### With Payload's own auth
+
+```ts
+import { whatsappPayloadAuth } from '@wtree/payloadcms-whatsapp-automate/payload-auth'
+
+buildConfig({
+  plugins: [whatsappAutomate({ verification: { ... } }), whatsappPayloadAuth({ collection: 'users' })],
+})
+```
+
+It adds `phoneNumber` and `phoneNumberVerified` to the auth collection when they are missing (create a migration), and three endpoints. Send JSON with `POST`:
+
+| Endpoint | Does |
+| --- | --- |
+| `/api/whatsapp-automate/auth/start` | `{ purpose }`: `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, or `no_account`. A link stops at `verified` with the masked number |
+| `/api/whatsapp-automate/auth/link` | `{ id, pollToken }`. Adds the number to the signed-in account: `linked` or `number_in_use` |
+
+A sign-in runs the collection's `beforeLogin` and `afterLogin` hooks and uses its sessions and token lifetime. Only these endpoints can mark a number as proven: setting `phoneNumberVerified` through the API has no effect, and changing the number clears it.
+
+Use this or the better-auth plugin, not both.
+
+### With better-auth
+
+```ts
+// Server
+import { whatsappAuth } from '@wtree/payloadcms-whatsapp-automate/better-auth'
+betterAuth({ plugins: [phoneNumber({ ... }), whatsappAuth({ getPayload: () => getPayload({ config }) })] })
+
+// Client
+import { whatsappAuthClient } from '@wtree/payloadcms-whatsapp-automate/better-auth/client'
+const authClient = createAuthClient({ plugins: [whatsappAuthClient()] })
+```
+
+It uses the `phoneNumber` and `phoneNumberVerified` user fields from better-auth's phone number plugin, and stores a number as `+` and digits. Change these with `phoneField`, `verifiedField` and `formatPhone`.
+
+| Call | Does |
+| --- | --- |
+| `authClient.whatsapp.start({ purpose })` | `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `authClient.whatsapp.status({ id, pollToken })` | `pending`, `received`, `rejected`, `expired`, `claimed`. A sign-in ends in `signed_in`, with the session cookie set, or `no_account`. A link stops at `verified` with the masked number |
+| `authClient.whatsapp.link({ id, pollToken })` | Adds the number to the signed-in account: `linked` or `number_in_use` |
+
+An account is found only by a number already proven on it. A number nobody has gets `no_account`, and creating the account is left to your app. A number typed on another account but never proven there is removed from it when someone else proves it.
+
 ## Check the connection
 
 ```ts
@@ -173,6 +251,7 @@ It never throws. `createWhatsMateClient({ baseUrl, apiKey })` gives direct acces
 - Both collections are closed until you set `access.read`. Nobody can change them through the API.
 - The phone number and values needed for sending are removed once the server has the message or it has failed. They stay on `unknown` messages, hidden from the API. Received events are removed once handled, and kept if the handler keeps failing.
 - `logging.phoneNumbers` and `logging.messageText` keep full numbers and text in the log instead.
+- A verification keeps only hashes of its code and poll token. It holds the phone number once the code arrives, is closed to every API including the admin, and is deleted a day after it expires by the maintenance run.
 
 ## Options
 
@@ -192,6 +271,12 @@ It never throws. `createWhatsMateClient({ baseUrl, apiKey })` gives direct acces
 | `jobs.sweepCron` | | Schedules maintenance. Adds Payload's job stats global |
 | `retention.messagesDays`, `.eventsDays` | keep forever | At least 2. Deleting a message also frees its idempotency key |
 | `logging.phoneNumbers`, `.messageText` | `false` | |
+| `verification.number` | | Business number with country code, for the `wa.me` link |
+| `verification.appName` | `this site` | Named in the messages |
+| `verification.codePrefix` | `WA` | 1 to 6 letters before the code |
+| `verification.confirm` | `true` | Ask the sender to reply YES |
+| `verification.autoReply` | `true` | Answer from the webhook. Turn off when a flow uses the tool |
+| `verification.ttlMinutes` | `10` | 1 to 60 |
 
 ## License
 

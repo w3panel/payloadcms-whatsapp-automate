@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, it } from 'bun:test'
+import { betterAuth } from 'better-auth'
+import { memoryAdapter } from 'better-auth/adapters/memory'
+import { phoneNumber } from 'better-auth/plugins'
+import { receiveWhatsAppMessage } from '../../src'
+import { whatsappAuth } from '../../src/better-auth'
+import { PHONE, startApp, type TestApp } from './harness'
+
+const ORIGIN = 'https://app.test'
+const OTHER_PHONE = '919811111111'
+
+let app: TestApp
+afterEach(() => app.destroy())
+
+const setup = async () => {
+  app = await startApp({ verification: { appName: 'HappenCare', confirm: false } })
+  const auth = betterAuth({
+    baseURL: ORIGIN,
+    database: memoryAdapter({ account: [], session: [], user: [], verification: [] }),
+    emailAndPassword: { enabled: true },
+    plugins: [phoneNumber({ sendOTP: () => {} }), whatsappAuth({ getPayload: () => app.payload })],
+    secret: 'better-auth-secret-0123456789abcdef',
+  })
+  const context = await auth.$context
+
+  /** One browser: keeps the cookies it is given. */
+  const browser = () => {
+    let cookie = ''
+    return async (path: string, body: object = {}) => {
+      const response = await auth.handler(
+        new Request(`${ORIGIN}/api/auth${path}`, {
+          body: JSON.stringify(body),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: ORIGIN,
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36',
+            ...(cookie ? { Cookie: cookie } : {}),
+          },
+          method: 'POST',
+        }),
+      )
+      const set = response.headers.getSetCookie().map((value) => value.split(';')[0])
+      if (set.length) cookie = set.join('; ')
+      // oxlint-disable-next-line typescript/no-explicit-any
+      return { body: (await response.json().catch(() => null)) as any, status: response.status }
+    }
+  }
+
+  const signUp = async (email: string, phone?: { number: string; verified: boolean }) => {
+    const call = browser()
+    const { body } = await call('/sign-up/email', {
+      email,
+      name: 'Asha',
+      password: 'correct-horse',
+    })
+    if (phone) {
+      await context.internalAdapter.updateUser(body.user.id, {
+        phoneNumber: phone.number,
+        phoneNumberVerified: phone.verified,
+      })
+    }
+    return { call, id: body.user.id as string }
+  }
+  const user = async (id: string) =>
+    (await context.internalAdapter.findUserById(id)) as unknown as Record<string, unknown>
+  const send = (code: string, phone = PHONE) =>
+    receiveWhatsAppMessage({ payload: app.payload, phone, text: code })
+
+  return { browser, send, signUp, user }
+}
+
+describe('better-auth plugin', () => {
+  it('signs in the browser that started, once', async () => {
+    const { browser, send, signUp } = await setup()
+    await signUp('asha@example.com', { number: `+${PHONE}`, verified: true })
+
+    const call = browser()
+    const { body: started } = await call('/whatsapp/start', { purpose: 'sign-in' })
+    expect(started.link).toBeUndefined()
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('/whatsapp/status', mine)).body).toEqual({ status: 'pending' })
+
+    await send(started.code)
+    expect((await call('/whatsapp/status', mine)).body).toEqual({ status: 'signed_in' })
+    // Only a signed-in browser may start a link, so this shows the session cookie was set.
+    expect((await call('/whatsapp/start', { purpose: 'link' })).status).toBe(200)
+
+    // The same result signs nobody else in.
+    const thief = browser()
+    expect((await thief('/whatsapp/status', mine)).body).toEqual({ status: 'claimed' })
+    expect((await thief('/whatsapp/start', { purpose: 'link' })).status).toBe(401)
+  })
+
+  it('asks the sender to confirm with the device named', async () => {
+    const { browser } = await setup()
+    const { body: started } = await browser()('/whatsapp/start', { purpose: 'sign-in' })
+    const [doc] = await app.find('whatsapp-verifications')
+    expect(doc!.device).toBe('Chrome on Windows')
+    expect(started.message).toContain('sign in to HappenCare')
+  })
+
+  it('does not sign in by a number that is unknown or unproven', async () => {
+    const { browser, send, signUp } = await setup()
+    await signUp('typed@example.com', { number: `+${PHONE}`, verified: false })
+    const call = browser()
+    const { body: started } = await call('/whatsapp/start', { purpose: 'sign-in' })
+    await send(started.code)
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('/whatsapp/status', mine)).body).toEqual({ status: 'no_account' })
+    expect((await call('/whatsapp/start', { purpose: 'link' })).status).toBe(401)
+  })
+
+  it('links a number after the page confirms it, taking it from an unproven holder', async () => {
+    const { send, signUp, user } = await setup()
+    const squatter = await signUp('squatter@example.com', { number: `+${PHONE}`, verified: false })
+    const { call, id } = await signUp('asha@example.com')
+
+    const { body: started } = await call('/whatsapp/start', { purpose: 'link' })
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('/whatsapp/link', mine)).body).toEqual({ status: 'pending' })
+    await send(started.code)
+    expect((await call('/whatsapp/status', mine)).body).toEqual({
+      phone: '********3210',
+      status: 'verified',
+    })
+    expect((await user(id)).phoneNumberVerified).toBeFalsy()
+
+    expect((await call('/whatsapp/link', mine)).body).toEqual({
+      phone: '********3210',
+      status: 'linked',
+    })
+    expect(await user(id)).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })
+    expect((await user(squatter.id)).phoneNumber).toBeNull()
+    expect((await call('/whatsapp/link', mine)).body).toEqual({ status: 'claimed' })
+  })
+
+  it('refuses a number proven on another account, and another account using the attempt', async () => {
+    const { send, signUp, user } = await setup()
+    await signUp('owner@example.com', { number: `+${PHONE}`, verified: true })
+    const asha = await signUp('asha@example.com')
+    const other = await signUp('other@example.com')
+
+    const first = (await asha.call('/whatsapp/start', { purpose: 'link' })).body
+    await send(first.code)
+    const mine = { id: first.id, pollToken: first.pollToken }
+    expect((await other.call('/whatsapp/link', mine)).status).toBe(403)
+    expect((await asha.call('/whatsapp/link', mine)).body).toEqual({ status: 'number_in_use' })
+    expect((await user(asha.id)).phoneNumber).toBeFalsy()
+
+    const second = (await asha.call('/whatsapp/start', { purpose: 'link' })).body
+    await send(second.code, OTHER_PHONE)
+    const again = { id: second.id, pollToken: second.pollToken }
+    expect((await asha.call('/whatsapp/link', again)).body.status).toBe('linked')
+  })
+
+  it('rejects bad input', async () => {
+    const { browser } = await setup()
+    const call = browser()
+    expect((await call('/whatsapp/start', { purpose: 'admin' })).status).toBe(400)
+    expect((await call('/whatsapp/status', { id: 1 })).status).toBe(400)
+    expect((await call('/whatsapp/status', { id: 'x', pollToken: 'y' })).body).toEqual({
+      status: 'unknown',
+    })
+  })
+})

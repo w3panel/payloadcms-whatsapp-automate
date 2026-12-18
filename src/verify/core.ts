@@ -1,0 +1,289 @@
+import type { Payload, PayloadRequest, Where } from 'payload'
+import type {
+  WhatsAppVerificationDoc,
+  WhatsAppVerificationPurpose,
+} from '../collections/verifications.js'
+import type { Runtime } from '../options.js'
+import { sha256Hex } from '../crypto.js'
+import { normalizePhone } from '../privacy.js'
+import { getRuntime, isoAfter, toDatabaseId, VERIFICATIONS } from '../runtime.js'
+import { findOne, updateIf } from '../store.js'
+
+// No 0, O, 1 or I: a code may be read aloud or retyped. 32 symbols, so a byte maps evenly.
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const CODE_LENGTH = 8
+
+const encoder = new TextEncoder()
+const hash = (value: string) => sha256Hex(encoder.encode(value).buffer as ArrayBuffer)
+
+const randomCode = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(CODE_LENGTH))]
+    .map((byte) => ALPHABET[byte & 31])
+    .join('')
+
+const randomToken = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+
+type Verification = NonNullable<Runtime['verification']>
+
+const settings = (payload: Payload): Verification => {
+  const { enabled, verification } = getRuntime(payload)
+  if (!enabled || !verification) throw new Error('WhatsApp verification is not configured')
+  return verification
+}
+
+const action = (purpose: WhatsAppVerificationPurpose, appName: string): string =>
+  purpose === 'link' ? `connect this WhatsApp number to ${appName}` : `sign in to ${appName}`
+
+export type StartWhatsAppVerificationArgs = {
+  /** Shown to the sender when they are asked to confirm, such as "Chrome on Windows". */
+  device?: string
+  payload: Payload
+  /** `link` adds the number to `userId`'s account. `sign-in` finds the account by number. */
+  purpose: WhatsAppVerificationPurpose
+  req?: PayloadRequest
+  /** The signed-in user, for `link`. */
+  userId?: number | string
+}
+
+export type StartWhatsAppVerificationResult = {
+  /** What the person sends on WhatsApp. Show it in case the link can't be opened. */
+  code: string
+  expiresAt: string
+  id: string
+  /** Opens WhatsApp with the message filled in. Missing when `verification.number` is not set. */
+  link?: string
+  message: string
+  /** Proves a later call comes from the browser that started. Keep it out of URLs and logs. */
+  pollToken: string
+}
+
+/**
+ * Starts proving a WhatsApp number. The person sends `message` to the business number, and the
+ * number it arrives from is the proven one. Nothing is sent to them, so this costs nothing and
+ * works on a number connected by QR, which cannot send templates.
+ */
+export const startWhatsAppVerification = async ({
+  device,
+  payload,
+  purpose,
+  req,
+  userId,
+}: StartWhatsAppVerificationArgs): Promise<StartWhatsAppVerificationResult> => {
+  const { appName, number, prefix, ttlMs } = settings(payload)
+  if (purpose === 'link' && userId === undefined) {
+    throw new Error('Linking a WhatsApp number needs the signed-in user')
+  }
+  const code = `${prefix}-${randomCode()}`
+  const pollToken = randomToken()
+  const expiresAt = isoAfter(ttlMs)
+  const doc = await payload.create({
+    collection: VERIFICATIONS,
+    data: {
+      codeHash: await hash(code),
+      device: device?.slice(0, 80),
+      expiresAt,
+      pollHash: await hash(pollToken),
+      purpose,
+      status: 'pending',
+      userId: userId === undefined ? undefined : String(userId),
+    },
+    depth: 0,
+    overrideAccess: true,
+    req,
+  })
+  const message = `${code} is my code to ${action(purpose, appName)}.`
+  return {
+    id: String(doc.id),
+    code,
+    expiresAt,
+    link: number ? `https://wa.me/${number}?text=${encodeURIComponent(message)}` : undefined,
+    message,
+    pollToken,
+  }
+}
+
+export type ReceiveWhatsAppMessageArgs = {
+  /** The sender's contact ID on the server, kept with the result. */
+  contactId?: string
+  payload: Payload
+  /** The sender's number as the server reports it. Never one the sender typed. */
+  phone: string
+  text: string
+}
+
+export type ReceiveWhatsAppMessageResult = {
+  /** False when the message has nothing to do with verification, so the chatbot should answer. */
+  handled: boolean
+  /** What to send back to the sender. */
+  reply?: string
+}
+
+const INVALID =
+  'That code is not valid or has expired. Please start again on the website to get a new one.'
+const DONE = 'Confirmed. Go back to your browser to continue.'
+
+/**
+ * Looks at one incoming WhatsApp message. A message with a code proves the sender's number for
+ * that attempt. With `confirm` on, the sender is first told what the code does and must reply
+ * YES, which stops someone being talked into sending a stranger's code.
+ *
+ * Safe to call again for the same message: the answer is the same.
+ */
+export const receiveWhatsAppMessage = async ({
+  contactId,
+  payload,
+  phone,
+  text,
+}: ReceiveWhatsAppMessageArgs): Promise<ReceiveWhatsAppMessageResult> => {
+  const { appName, confirm, prefix } = settings(payload)
+  const code = new RegExp(`(?:^|[^A-Z0-9])(${prefix}-[A-Z2-9]{${CODE_LENGTH}})(?![A-Z0-9])`, 'i')
+    .exec(text)?.[1]
+    ?.toUpperCase()
+  const word = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!\s]+$/, '')
+  const answer = /^(yes|y|confirm)$/.test(word) ? 'yes' : /^(no|n|cancel)$/.test(word) ? 'no' : null
+  if (!code && !answer) return { handled: false }
+
+  let sender: string
+  try {
+    sender = normalizePhone(phone, getRuntime(payload).defaultCountryCode)
+  } catch {
+    // WhatsApp can hide a number behind an ID. Without the number there is nothing to prove.
+    if (!code) return { handled: false }
+    return {
+      handled: true,
+      reply: 'We could not read your WhatsApp number, so we cannot verify it from this chat.',
+    }
+  }
+  const now = new Date().toISOString()
+
+  if (code) {
+    const found = await findOne<WhatsAppVerificationDoc>({ payload }, VERIFICATIONS, {
+      codeHash: { equals: await hash(code) },
+    })
+    if (!found || found.expiresAt <= now) return { handled: true, reply: INVALID }
+    const prompt =
+      `You are about to ${action(found.purpose, appName)}` +
+      `${found.device ? ` on ${found.device}` : ''}. Reply YES to confirm. ` +
+      'If you did not start this yourself, reply NO.'
+
+    if (found.status === 'pending') {
+      const updated = await updateIf<WhatsAppVerificationDoc>(
+        payload,
+        VERIFICATIONS,
+        { and: [{ id: { equals: found.id } }, { status: { equals: 'pending' } }] },
+        { contactId, phone: sender, status: confirm ? 'received' : 'verified' },
+      )
+      if (updated) return { handled: true, reply: confirm ? prompt : DONE }
+    }
+    // The same message again, or a second one from the same sender.
+    const current =
+      (await findOne<WhatsAppVerificationDoc>({ payload }, VERIFICATIONS, {
+        id: { equals: found.id },
+      })) ?? found
+    if (current.phone !== sender) return { handled: true, reply: INVALID }
+    if (current.status === 'received') return { handled: true, reply: prompt }
+    if (current.status === 'verified' || current.status === 'claimed') {
+      return { handled: true, reply: DONE }
+    }
+    return { handled: true, reply: INVALID }
+  }
+
+  const { docs } = await payload.find({
+    collection: VERIFICATIONS,
+    depth: 0,
+    limit: 1,
+    overrideAccess: true,
+    pagination: false,
+    sort: '-updatedAt',
+    where: {
+      and: [
+        { phone: { equals: sender } },
+        { status: { equals: 'received' } },
+        { expiresAt: { greater_than: now } },
+      ],
+    },
+  })
+  const waiting = docs[0] as undefined | WhatsAppVerificationDoc
+  // An ordinary "yes" in a chat, with nothing waiting for it.
+  if (!waiting) return { handled: false }
+  const updated = await updateIf<WhatsAppVerificationDoc>(
+    payload,
+    VERIFICATIONS,
+    { and: [{ id: { equals: waiting.id } }, { status: { equals: 'received' } }] },
+    { status: answer === 'yes' ? 'verified' : 'rejected' },
+  )
+  if (!updated) return { handled: false }
+  return {
+    handled: true,
+    reply: answer === 'yes' ? DONE : 'Cancelled. Nothing was changed and nobody was signed in.',
+  }
+}
+
+export type CheckWhatsAppVerificationArgs = {
+  /**
+   * Uses the result up: the first call that finds it `verified` gets the phone number, and every
+   * later one gets `claimed`. Claim before signing someone in, so a result works once.
+   */
+  claim?: boolean
+  id: string
+  payload: Payload
+  pollToken: string
+}
+
+export type CheckWhatsAppVerificationResult =
+  | {
+      /** Digits with the country code, without `+`. */
+      phone: string
+      purpose: WhatsAppVerificationPurpose
+      status: 'verified'
+      userId?: string
+    }
+  | { status: 'claimed' | 'expired' | 'pending' | 'received' | 'rejected' | 'unknown' }
+
+/** Reads where an attempt stands, for the browser that started it. */
+export const checkWhatsAppVerification = async ({
+  claim = false,
+  id,
+  payload,
+  pollToken,
+}: CheckWhatsAppVerificationArgs): Promise<CheckWhatsAppVerificationResult> => {
+  settings(payload)
+  if (!/^[\w-]{1,64}$/.test(id) || !/^[\da-f]{64}$/.test(pollToken)) return { status: 'unknown' }
+  const databaseId = toDatabaseId(payload, id)
+  if (typeof databaseId === 'number' && !Number.isSafeInteger(databaseId)) {
+    return { status: 'unknown' }
+  }
+  // Both must match in the query, so a wrong token learns nothing about the attempt.
+  const mine: Where[] = [
+    { id: { equals: databaseId } },
+    { pollHash: { equals: await hash(pollToken) } },
+  ]
+  const found = await findOne<WhatsAppVerificationDoc>({ payload }, VERIFICATIONS, { and: mine })
+  if (!found) return { status: 'unknown' }
+  if (found.status === 'claimed' || found.status === 'rejected') return { status: found.status }
+  if (found.expiresAt <= new Date().toISOString()) return { status: 'expired' }
+  if (found.status !== 'verified' || !found.phone) {
+    return { status: found.status === 'received' ? 'received' : 'pending' }
+  }
+  if (claim) {
+    const claimed = await updateIf<WhatsAppVerificationDoc>(
+      payload,
+      VERIFICATIONS,
+      { and: [...mine, { status: { equals: 'verified' } }] },
+      { status: 'claimed' },
+    )
+    if (!claimed) return { status: 'claimed' }
+  }
+  return {
+    phone: found.phone,
+    purpose: found.purpose,
+    status: 'verified',
+    userId: found.userId ?? undefined,
+  }
+}

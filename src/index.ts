@@ -40,3 +40,19 @@ export type {
   WhatsAppMessageEventData,
   WhatsAppTransferEventData,
 } from './events.js'
+
+export {
+  checkWhatsAppVerification,
+  receiveWhatsAppMessage,
+  startWhatsAppVerification,
+} from './verify/core.js'
+export type {
+  CheckWhatsAppVerificationArgs,
+  CheckWhatsAppVerificationResult,
+  ReceiveWhatsAppMessageArgs,
+  ReceiveWhatsAppMessageResult,
+  StartWhatsAppVerificationArgs,
+  StartWhatsAppVerificationResult,
+} from './verify/core.js'
+export { whatsappVerificationTool } from './verify/tool.js'
+export type { WhatsAppVerificationPurpose } from './collections/verifications.js'

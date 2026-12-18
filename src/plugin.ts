@@ -1,6 +1,7 @@
 import { definePlugin, type Plugin } from 'payload'
 import { eventsCollection } from './collections/events.js'
 import { messagesCollection } from './collections/messages.js'
+import { verificationsCollection } from './collections/verifications.js'
 import { webhookEndpoint } from './inbox/webhook.js'
 import { createTasks } from './jobs.js'
 import { normalizeOptions, type WhatsAppAutomateOptions } from './options.js'
@@ -20,6 +21,7 @@ export const whatsappAutomate: (options: WhatsAppAutomateOptions) => Plugin =
           ...(config.collections ?? []),
           messagesCollection(runtime, options.access?.read),
           eventsCollection(runtime, options.access?.read),
+          verificationsCollection(),
         ],
         custom: { ...config.custom, [PLUGIN_SLUG]: { getRuntime: () => runtime } },
         endpoints: [
