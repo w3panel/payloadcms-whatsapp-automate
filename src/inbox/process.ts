@@ -3,10 +3,36 @@ import type { WhatsAppEventDoc } from '../collections/events.js'
 import type { WhatsAppMessageDoc } from '../collections/messages.js'
 import type { WhatsAppMessageEventData } from '../events.js'
 import type { Runtime } from '../options.js'
+import { sendWhatsAppText } from '../outbox/enqueue.js'
 import { applyRemoteStatus } from '../outbox/reconcile.js'
 import { redact } from '../privacy.js'
 import { EVENTS, MESSAGES, STALE_MS, toDatabaseId } from '../runtime.js'
 import { findOne, updateIf } from '../store.js'
+import { receiveWhatsAppMessage } from '../verify/core.js'
+
+/** Replies to a verification code, or a YES/NO answer to one. Other messages are left alone. */
+const answerVerification = async (
+  payload: Payload,
+  data: WhatsAppMessageEventData,
+  req: PayloadRequest,
+): Promise<void> => {
+  if (data.direction === 'outgoing' || typeof data.content !== 'string') return
+  const { handled, reply } = await receiveWhatsAppMessage({
+    contactId: data.contact_id,
+    payload,
+    phone: data.contact_phone,
+    text: data.content,
+  })
+  if (!handled || !reply) return
+  await sendWhatsAppText({
+    // One reply per incoming message, however often the event is retried.
+    idempotencyKey: `verification-reply:${data.message_id}`,
+    payload,
+    req,
+    text: reply,
+    to: `+${data.contact_phone.replace(/\D/g, '')}`,
+  })
+}
 
 /** Runs the app's handler for one stored event. Throws when it fails, so the job is retried. */
 export const processEvent = async (
@@ -58,6 +84,9 @@ export const processEvent = async (
         remoteId: { equals: remoteId },
       })
       if (message) await applyRemoteStatus(payload, message, 'sent')
+    }
+    if (event.type === 'message.incoming' && runtime.verification?.autoReply) {
+      await answerVerification(payload, event.data as WhatsAppMessageEventData, req)
     }
     const handler = Object.hasOwn(runtime.on, event.type) ? runtime.on[event.type] : undefined
     await handler?.({ event, payload, req })

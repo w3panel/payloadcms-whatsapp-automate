@@ -44,6 +44,30 @@ export type WhatsAppAutomateOptions = {
     /** Bearer token the flow must send. Tools answer 503 while it is empty. */
     secret?: string
   }
+  /**
+   * Lets people prove a WhatsApp number by sending a code to the business number. Off when
+   * left out. See `startWhatsAppVerification`.
+   */
+  verification?: {
+    /** Named in the messages, such as "HappenCare". Default "this site". */
+    appName?: string
+    /**
+     * Answer verification messages from the `message.incoming` webhook. Default true. Turn it
+     * off when a chatbot flow calls `whatsappVerificationTool` instead.
+     */
+    autoReply?: boolean
+    /** Letters before the code, such as `HC`. Default `WA`. */
+    codePrefix?: string
+    /**
+     * Ask the sender to reply YES before the number counts as proven. Default true. Without it,
+     * someone talked into sending a stranger's code would sign that stranger in.
+     */
+    confirm?: boolean
+    /** The business WhatsApp number, with country code. Used to build the `wa.me` link. */
+    number?: string
+    /** Minutes a code works for. Default 10. */
+    ttlMinutes?: number
+  }
   webhook?: {
     /** The secret set on the server's webhook. The endpoint answers 503 while it is empty. */
     secret?: string
@@ -62,6 +86,15 @@ export type Runtime = {
   retention: { eventsDays?: number; messagesDays?: number }
   tools: Map<string, WhatsAppTool>
   toolsSecret?: string
+  verification?: {
+    appName: string
+    autoReply: boolean
+    confirm: boolean
+    /** Digits only. */
+    number?: string
+    prefix: string
+    ttlMs: number
+  }
   webhookSecret?: string
 }
 
@@ -99,7 +132,7 @@ const days = (value: number | undefined, name: string, minimum: number): number 
  * builds often run without them. Values that are present but wrong stop the app from starting.
  */
 export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
-  const { connection, jobs, logging, phone, retention, tools, webhook } = options
+  const { connection, jobs, logging, phone, retention, tools, verification, webhook } = options
 
   const countryCode = clean(phone?.defaultCountryCode)?.replace(/^\+/, '')
   if (countryCode && !/^[1-9]\d{0,2}$/.test(countryCode)) {
@@ -113,6 +146,14 @@ export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
   if (timeoutMs !== undefined && !(timeoutMs > 0 && timeoutMs <= 60_000)) {
     // Unanswered sends are checked after two minutes, and must have ended by then.
     fail('connection.timeoutMs must be between 1 and 60000')
+  }
+  const prefix = clean(verification?.codePrefix)?.toUpperCase() ?? 'WA'
+  if (!/^[A-Z]{1,6}$/.test(prefix)) fail('verification.codePrefix must be 1 to 6 letters')
+  const ttlMinutes = verification?.ttlMinutes ?? 10
+  if (!(ttlMinutes >= 1 && ttlMinutes <= 60)) fail('verification.ttlMinutes must be 1 to 60')
+  const number = clean(verification?.number)?.replace(/\D/g, '')
+  if (number !== undefined && !/^[1-9]\d{7,14}$/.test(number)) {
+    fail('verification.number must be a phone number with its country code')
   }
   const toolMap = new Map((tools?.items ?? []).map((tool) => [tool.name, tool]))
   if (toolMap.size !== (tools?.items.length ?? 0)) fail('tool names must be unique')
@@ -141,6 +182,14 @@ export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
     },
     toolsSecret: secret(tools?.secret, 'tools.secret'),
     tools: toolMap,
+    verification: verification && {
+      appName: clean(verification.appName) ?? 'this site',
+      autoReply: verification.autoReply ?? true,
+      confirm: verification.confirm ?? true,
+      number,
+      prefix,
+      ttlMs: ttlMinutes * 60_000,
+    },
     webhookSecret: secret(webhook?.secret, 'webhook.secret'),
   }
 }
