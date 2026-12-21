@@ -368,7 +368,12 @@ describe('maintenance', () => {
     }
   }
   const sweep = async () => {
-    await app.payload.jobs.queue({ input: {}, queue: 'whatsapp', task: 'whatsapp:reconcile' })
+    await app.payload.jobs.queue({
+      input: {},
+      overrideAccess: true,
+      queue: 'whatsapp',
+      task: 'whatsapp:reconcile',
+    })
     await app.runJobs()
   }
   const hourAgo = () => new Date(Date.now() - 3_600_000).toISOString()

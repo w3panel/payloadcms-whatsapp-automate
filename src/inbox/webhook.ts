@@ -70,6 +70,8 @@ export const webhookEndpoint = (runtime: Runtime): Endpoint => ({
     // An event stored by an earlier request that then failed may have no job yet.
     if (created || (doc.status === 'received' && doc.attempts === 0)) {
       await payload.jobs.queue({
+        // Internal work: Payload 4 checks `jobs.access.queue` unless told otherwise.
+        overrideAccess: true,
         input: { eventId: String(doc.id) },
         queue: runtime.queue,
         task: PROCESS_EVENT_TASK,

@@ -1,3 +1,4 @@
+import { versionedCollectionDefaults } from '../compat.js'
 import type { Access, CollectionConfig } from 'payload'
 import { VERIFICATIONS } from '../runtime.js'
 
@@ -36,6 +37,7 @@ const closed: Access = () => false
  * holds a phone number, and its hashes decide who is signed in.
  */
 export const verificationsCollection = (): CollectionConfig => ({
+  ...versionedCollectionDefaults(),
   slug: VERIFICATIONS,
   labels: { plural: 'WhatsApp verifications', singular: 'WhatsApp verification' },
   access: { create: closed, delete: closed, read: closed, update: closed },

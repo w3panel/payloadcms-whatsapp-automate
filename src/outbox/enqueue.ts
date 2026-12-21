@@ -85,6 +85,8 @@ const enqueue = async (args: SendArgs, message: object): Promise<SendWhatsAppRes
   )
   if (created) {
     await payload.jobs.queue({
+      // Internal work: Payload 4 checks `jobs.access.queue` unless told otherwise.
+      overrideAccess: true,
       input: { messageId: String(doc.id) },
       queue: runtime.queue,
       req,

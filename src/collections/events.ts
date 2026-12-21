@@ -1,3 +1,4 @@
+import { versionedCollectionDefaults } from '../compat.js'
 import type { Access, CollectionConfig } from 'payload'
 import type { WhatsAppEvent } from '../events.js'
 import type { Runtime } from '../options.js'
@@ -23,6 +24,7 @@ const closed: Access = () => false
 
 /** Webhook inbox. Written only by the plugin. */
 export const eventsCollection = (runtime: Runtime, read: Access = closed): CollectionConfig => ({
+  ...versionedCollectionDefaults(),
   slug: EVENTS,
   labels: { plural: 'WhatsApp events', singular: 'WhatsApp event' },
   access: { create: closed, delete: closed, read, update: closed },

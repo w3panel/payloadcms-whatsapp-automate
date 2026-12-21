@@ -6,7 +6,7 @@ Connects [Payload CMS](https://payloadcms.com) to a WhatsMate or [Whatomate](htt
 - **Receive** signed webhooks in an inbox, and handle them in background jobs.
 - **Expose tools** that a chatbot flow on the server can call.
 
-Runs on Node.js and on Cloudflare Workers with D1. This is a beta: see [COMPATIBILITY.md](./COMPATIBILITY.md) for what has been tested.
+Works with Payload 3 and 4, on Node.js and on Cloudflare Workers with D1. This is a beta: see [COMPATIBILITY.md](./COMPATIBILITY.md) for what has been tested.
 
 Part of [TechNewWings open source](https://technewwings.com/open-source): Payload CMS plugins and tools built and maintained by TechNewWings.
 
@@ -60,15 +60,15 @@ Sending and event handling happen in Payload's job queue named `whatsapp`. **Not
 jobs: { autoRun: [{ cron: '* * * * *', queue: 'whatsapp' }] }
 
 // On Cloudflare Workers, from a cron trigger:
-await payload.jobs.run({ queue: 'whatsapp' })
+await payload.jobs.run({ queue: 'whatsapp', overrideAccess: true })
 ```
 
-To send right away, also call `payload.jobs.run({ queue: 'whatsapp' })` after the response, for example with `ctx.waitUntil` or Next.js `after`.
+To send right away, also call `payload.jobs.run({ queue: 'whatsapp', overrideAccess: true })` after the response, for example with `ctx.waitUntil` or Next.js `after`.
 
 Run maintenance about once an hour too. It recovers work whose job was lost in a crash, and applies `retention`. Set `jobs.sweepCron: '0 * * * *'` to use Payload's job schedules, or queue it yourself:
 
 ```ts
-await payload.jobs.queue({ task: 'whatsapp:reconcile', input: {}, queue: 'whatsapp' })
+await payload.jobs.queue({ task: 'whatsapp:reconcile', input: {}, queue: 'whatsapp', overrideAccess: true })
 ```
 
 ## Send a message

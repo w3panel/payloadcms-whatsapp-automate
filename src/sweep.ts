@@ -72,6 +72,8 @@ export const sweep = async (payload: Payload, runtime: Runtime): Promise<void> =
     // `processing` is left untouched: its age is what allows another worker to claim it.
     if (event.status === 'processing' || (await touch(EVENTS, event))) {
       await payload.jobs.queue({
+        // Internal work: Payload 4 checks `jobs.access.queue` unless told otherwise.
+        overrideAccess: true,
         input: { eventId: String(event.id) },
         queue: runtime.queue,
         task: PROCESS_EVENT_TASK,

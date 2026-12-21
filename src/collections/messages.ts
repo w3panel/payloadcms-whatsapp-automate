@@ -1,3 +1,4 @@
+import { versionedCollectionDefaults } from '../compat.js'
 import type { Access, CollectionConfig } from 'payload'
 import type { Runtime } from '../options.js'
 import { MESSAGES } from '../runtime.js'
@@ -54,6 +55,7 @@ const closed: Access = () => false
 
 /** Outbox and message log. Written only by the plugin. */
 export const messagesCollection = (runtime: Runtime, read: Access = closed): CollectionConfig => ({
+  ...versionedCollectionDefaults(),
   slug: MESSAGES,
   labels: { plural: 'WhatsApp messages', singular: 'WhatsApp message' },
   access: { create: closed, delete: closed, read, update: closed },

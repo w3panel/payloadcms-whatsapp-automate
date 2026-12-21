@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Payload 4 support (`>=4.0.0-beta.15`). One build serves Payload 3 and 4: the plugin no longer calls `definePlugin`, whose signature changed, and its collections turn off Payload 4's `authorship`
+
 ### Changed
 
+- Internal jobs are queued with `overrideAccess: true`, because Payload 4 checks `jobs.access.queue` by default. The README's examples pass it to `payload.jobs.run` too
 - The README and `package.json` link to [TechNewWings open source](https://technewwings.com/open-source)
 
 ## [0.1.0-beta.4] - 2026-12-18

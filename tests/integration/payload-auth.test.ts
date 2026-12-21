@@ -40,6 +40,7 @@ const setup = async (verification: object = {}) => {
     const user = await app.payload.create({
       collection: 'users',
       data: { email, password: PASSWORD },
+      overrideAccess: true,
     })
     if (phone) {
       await app.payload.db.updateOne({
@@ -186,12 +187,18 @@ describe('Payload auth plugin', () => {
       id,
       collection: 'users',
       data: { phoneNumber: `+${OTHER_PHONE}`, phoneNumberVerified: true },
+      overrideAccess: true,
     })
     expect(await user(id)).toMatchObject({
       phoneNumber: `+${OTHER_PHONE}`,
       phoneNumberVerified: false,
     })
-    await app.payload.update({ id, collection: 'users', data: { phoneNumberVerified: true } })
+    await app.payload.update({
+      id,
+      collection: 'users',
+      data: { phoneNumberVerified: true },
+      overrideAccess: true,
+    })
     expect((await user(id)).phoneNumberVerified).toBe(false)
   })
 

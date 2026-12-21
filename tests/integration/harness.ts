@@ -1,15 +1,27 @@
+import * as payloadModule from 'payload'
 import {
   buildConfig,
   type CollectionConfig,
-  createPayloadRequest,
   type Endpoint,
   getPayload,
   type Payload,
+  type PayloadRequest,
   type Plugin,
+  type SanitizedConfig,
   type Where,
 } from 'payload'
 import { whatsappAutomate, type WhatsAppAutomateOptions } from '../../src'
 import { API_KEY, createFakeServer, type FakeServer } from '../fakeServer'
+
+// Payload 4 renamed the helper that turns a web request into an authenticated PayloadRequest.
+type FromWebRequest = (args: {
+  config: Promise<SanitizedConfig>
+  payloadInstanceCacheKey?: string
+  request: Request
+}) => Promise<PayloadRequest>
+const payloadExports = payloadModule as unknown as Record<string, FromWebRequest | undefined>
+const fromWebRequest = (payloadExports.createPayloadRequestFromWebRequest ??
+  payloadExports.createPayloadRequest)!
 
 export const WEBHOOK_SECRET = 'webhook-secret-0123456789'
 export const TOOLS_SECRET = 'tools-secret-0123456789'
@@ -134,7 +146,11 @@ export const startApp = async (
 
   const runJobs = async () => {
     for (let round = 0; round < 20; round++) {
-      const { noJobsRemaining } = await payload.jobs.run({ limit: 100, queue: 'whatsapp' })
+      const { noJobsRemaining } = await payload.jobs.run({
+        limit: 100,
+        overrideAccess: true,
+        queue: 'whatsapp',
+      })
       if (noJobsRemaining) return
     }
   }
@@ -159,7 +175,7 @@ export const startApp = async (
       })
     }
     // One round: jobs these queue for later are left waiting.
-    await payload.jobs.run({ limit: 100, queue: 'whatsapp' })
+    await payload.jobs.run({ limit: 100, overrideAccess: true, queue: 'whatsapp' })
     await runJobs()
   }
 
@@ -171,7 +187,7 @@ export const startApp = async (
     )
     if (!endpoint) return new Response(null, { status: 404 })
     // The same instance, so the request is authenticated against this app's database.
-    const req = await createPayloadRequest({
+    const req = await fromWebRequest({
       config: Promise.resolve(config),
       payloadInstanceCacheKey: key,
       request,

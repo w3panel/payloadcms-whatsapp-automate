@@ -20,6 +20,8 @@ export const queueCheck = async (
   const delay = CHECK_DELAYS[check]
   if (delay === undefined) return
   await payload.jobs.queue({
+    // Internal work: Payload 4 checks `jobs.access.queue` unless told otherwise.
+    overrideAccess: true,
     input: { attempt: message.attempts, check, messageId: String(message.id) },
     queue: runtime.queue,
     task: RECONCILE_TASK,
@@ -33,6 +35,8 @@ export const queueSend = async (
   message: Pick<WhatsAppMessageDoc, 'id' | 'nextAttemptAt'>,
 ): Promise<void> => {
   await payload.jobs.queue({
+    // Internal work: Payload 4 checks `jobs.access.queue` unless told otherwise.
+    overrideAccess: true,
     input: { messageId: String(message.id) },
     queue: runtime.queue,
     task: SEND_TASK,
