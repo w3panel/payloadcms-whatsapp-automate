@@ -8,6 +8,8 @@ Connects [Payload CMS](https://payloadcms.com) to a WhatsMate or [Whatomate](htt
 
 Runs on Node.js and on Cloudflare Workers with D1. This is a beta: see [COMPATIBILITY.md](./COMPATIBILITY.md) for what has been tested.
 
+Part of [TechNewWings open source](https://technewwings.com/open-source): Payload CMS plugins and tools built and maintained by TechNewWings.
+
 ## Install
 
 ```bash
