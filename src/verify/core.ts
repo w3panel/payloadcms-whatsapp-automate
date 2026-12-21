@@ -107,7 +107,8 @@ export const startWhatsAppVerification = async ({
       expiresAt,
       pollHash: await hash(pollToken),
       purpose,
-      returnTo,
+      // The parser's own form, so the reply holds exactly one link.
+      returnTo: returnTo === undefined ? undefined : new URL(returnTo).href,
       status: 'pending',
       tenantKey: tenant,
       userId: userId === undefined ? undefined : String(userId),
@@ -149,7 +150,12 @@ const INVALID =
   'That code is not valid or has expired. Please start again on the website to get a new one.'
 /** Whether a URL can be linked in a reply: absolute, `http` or `https`, and not too long. */
 export const isReturnUrl = (value: string): boolean => {
-  if (value.length > 2048 || !URL.canParse(value)) return false
+  // The URL parser drops line breaks and tabs, so text after a URL would still pass. Such a
+  // value must never reach a message sent from the business number.
+  // oxlint-disable-next-line no-control-regex
+  if (value.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(value) || !URL.canParse(value)) {
+    return false
+  }
   const { protocol } = new URL(value)
   return protocol === 'https:' || protocol === 'http:'
 }

@@ -14,7 +14,11 @@ const OTHER_PHONE = '919811111111'
 let app: TestApp
 afterEach(() => app.destroy())
 
-const setup = async (linkOnYes = false, authOptions: Partial<WhatsAppAuthOptions> = {}) => {
+const setup = async (
+  linkOnYes = false,
+  authOptions: Partial<WhatsAppAuthOptions> = {},
+  { disableSignUp = false } = {},
+) => {
   // The users live in better-auth's own database here, so the app says how a number is added.
   let link: (userId: string, phone: string) => Promise<void> = async () => {}
   app = await startApp({
@@ -32,7 +36,7 @@ const setup = async (linkOnYes = false, authOptions: Partial<WhatsAppAuthOptions
   const auth = betterAuth({
     baseURL: ORIGIN,
     database: memoryAdapter({ account: [], session: [], user: [], verification: [] }),
-    emailAndPassword: { enabled: true },
+    emailAndPassword: { disableSignUp, enabled: true },
     plugins: [
       phoneNumber({ sendOTP: () => {} }),
       whatsappAuth({ getPayload: () => app.payload, ...authOptions }),
@@ -163,8 +167,13 @@ describe('better-auth plugin', () => {
     expect((await call('/whatsapp/start', { purpose: 'link' })).status).toBe(200)
     expect((await user(holder.id)).phoneNumber).toBeNull()
     const context = await auth.$context
-    const created = await context.internalAdapter.findUserByEmail(`${PHONE}@whatsapp.invalid`)
-    expect(created?.user).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })
+    const [created] = await context.adapter.findMany<Record<string, unknown>>({
+      model: 'user',
+      where: [{ field: 'phoneNumberVerified', value: true }],
+    })
+    expect(created).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })
+    // Not guessable, so nobody can take the address first to block the sign-up.
+    expect(created!.email).toMatch(new RegExp(`^${PHONE}\\.[0-9a-f]{12}@whatsapp\\.invalid$`))
 
     // The next sign-in finds that account.
     const again = browser()
@@ -173,6 +182,33 @@ describe('better-auth plugin', () => {
     expect(
       (await again('/whatsapp/status', { id: second.id, pollToken: second.pollToken })).body,
     ).toEqual({ status: 'signed_in' })
+  })
+
+  it('answers sign_up_failed when the account cannot be made, and changes nothing', async () => {
+    // The memory adapter has no unique emails, so the failure comes from the app instead.
+    const { browser, send, signUp, user } = await setup(false, {
+      signUp: {
+        email: () => {
+          throw new Error('No address for this account')
+        },
+      },
+    })
+    const holder = await signUp('typed@example.com', { number: `+${PHONE}`, verified: false })
+    const call = browser()
+    const { body: started } = await call('/whatsapp/start', { purpose: 'sign-in' })
+    await send(started.code)
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('/whatsapp/status', mine)).body).toEqual({ status: 'sign_up_failed' })
+    expect((await user(holder.id)).phoneNumber).toBe(`+${PHONE}`)
+  })
+
+  it('keeps sign-up closed where better-auth closed it, unless told otherwise', async () => {
+    const { browser, send } = await setup(false, {}, { disableSignUp: true })
+    const call = browser()
+    const { body: started } = await call('/whatsapp/start', { purpose: 'sign-in' })
+    await send(started.code)
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('/whatsapp/status', mine)).body).toEqual({ status: 'no_account' })
   })
 
   it('turns sign-up off with WHATSAPP_SIGN_UP=false', async () => {

@@ -127,6 +127,7 @@ export const startApp = async (
       ...plugins,
     ],
     secret: 'integration-secret-0123456789abcdef',
+    serverURL: 'https://app.test',
     telemetry: false,
   })
   const key = `integration-${instance}`

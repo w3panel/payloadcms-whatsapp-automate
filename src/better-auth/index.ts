@@ -123,27 +123,42 @@ export const whatsappAuth = (options: WhatsAppAuthOptions) => {
           let user = users[0]
           const newAccount = !user
           if (!user) {
-            if (!signUp.enabled) return ctx.json({ status: 'no_account' as const })
-            const phone = formatPhone(claimed.phone)
-            // Typed in on other accounts but never proven there, so it gives way to the proof.
-            const holders = await ctx.context.adapter.findMany<UserRow>({
-              model: 'user',
-              where: [{ field: phoneField, value: phone }],
-            })
-            for (const holder of holders) {
-              await ctx.context.internalAdapter.updateUser(holder.id, { [phoneField]: null })
+            // An app that closed sign-up keeps it closed unless this plugin is told otherwise.
+            const closed = ctx.context.options.emailAndPassword?.disableSignUp === true
+            if (!signUp.enabled || (closed && !signUp.explicit)) {
+              return ctx.json({ status: 'no_account' as const })
             }
-            user = (await ctx.context.internalAdapter.createUser(
-              {
-                email: signUp.email(claimed.phone),
-                emailVerified: false,
-                name: signUp.name(claimed.phone),
+            const phone = formatPhone(claimed.phone)
+            let created: undefined | UserRow
+            try {
+              created = (await ctx.context.internalAdapter.createUser(
+                {
+                  email: signUp.email(claimed.phone),
+                  emailVerified: false,
+                  name: signUp.name(claimed.phone),
+                },
+                // Named to better-auth's `validateUserInfo` gate, which can still refuse it.
+                { method: 'whatsapp' },
+              )) as UserRow
+              // Only now do accounts that typed the number in, never proving it, give it up.
+              const holders = await ctx.context.adapter.findMany<UserRow>({
+                model: 'user',
+                where: [{ field: phoneField, value: phone }],
+              })
+              for (const holder of holders) {
+                await ctx.context.internalAdapter.updateUser(holder.id, { [phoneField]: null })
+              }
+              user = (await ctx.context.internalAdapter.updateUser(created.id, {
                 [phoneField]: phone,
                 [verifiedField]: true,
-              },
-              // Named to better-auth's `validateUserInfo` gate, which can still refuse it.
-              { method: 'whatsapp' },
-            )) as UserRow
+              })) as UserRow
+            } catch (error) {
+              ctx.context.logger.error('Could not create an account for a WhatsApp sign-in', error)
+              if (created) {
+                await ctx.context.internalAdapter.deleteUser(created.id).catch(() => undefined)
+              }
+              return ctx.json({ status: 'sign_up_failed' as const })
+            }
           }
           const session = await ctx.context.internalAdapter.createSession(user.id)
           if (!session) throw new APIError('INTERNAL_SERVER_ERROR')

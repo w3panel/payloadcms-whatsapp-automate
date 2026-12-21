@@ -102,6 +102,18 @@ describe('tenants', () => {
     ])
   })
 
+  it('refuses a key with the tenant separator, so no send lands on a tenant row', async () => {
+    await start()
+    await expect(
+      sendWhatsAppText({
+        idempotencyKey: 'a|order:1',
+        payload: app.payload,
+        text: 'Hi',
+        to: PHONE,
+      }),
+    ).rejects.toThrow('idempotencyKey')
+  })
+
   it('takes the tenant from the request when the send names none', async () => {
     await start()
     const req = { context: { tenant: 'b' }, payload: app.payload } as unknown as PayloadRequest
@@ -148,7 +160,8 @@ describe('tenants', () => {
       duplicate: false,
       ok: true,
     })
-    expect((await post('/whatsapp-automate/webhook/c', event, WEBHOOK_SECRET)).status).toBe(503)
+    // A tenant without WhatsApp answers as a wrong secret does: outsiders cannot list tenants.
+    expect((await post('/whatsapp-automate/webhook/c', event, WEBHOOK_SECRET)).status).toBe(401)
     expect((await post('/whatsapp-automate/webhook/a%20b', event, WEBHOOK_SECRET)).status).toBe(404)
     expect((await post('/whatsapp-automate/webhook', event, WEBHOOK_SECRET)).status).toBe(200)
     await app.runJobs()
@@ -201,7 +214,7 @@ describe('tenants', () => {
         tenant: 'a',
       },
     )
-    expect((await call('/whatsapp-automate/tools/b/who', TOOLS_SECRET)).status).toBe(503)
+    expect((await call('/whatsapp-automate/tools/b/who', TOOLS_SECRET)).status).toBe(401)
     expect(await (await call('/whatsapp-automate/tools/who', TOOLS_SECRET)).json()).toEqual({
       tenant: null,
     })

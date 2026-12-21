@@ -8,7 +8,8 @@ export type WhatsAppSignUpOption =
   | {
       /**
        * The email of a new account, which auth systems require. Default
-       * `<digits>@whatsapp.invalid`, an address that can never receive mail.
+       * `<digits>.<random>@whatsapp.invalid`: it can never receive mail, and nobody can take it
+       * first to block the sign-up.
        */
       email?: (digits: string) => string
       /** The name of a new account, where the auth system has one. Default empty. */
@@ -18,8 +19,15 @@ export type WhatsAppSignUpOption =
 export type SignUpSettings = {
   email: (digits: string) => string
   enabled: boolean
+  /** Turned on by the option itself, not by the default or the environment. */
+  explicit: boolean
   name: (digits: string) => string
 }
+
+const randomPart = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(6))]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
 
 const fromEnvironment = (): boolean => {
   const value = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
@@ -31,8 +39,9 @@ export const signUpSettings = (option: undefined | WhatsAppSignUpOption): SignUp
   const enabled = option === undefined ? fromEnvironment() : option !== false
   const custom = typeof option === 'object' ? option : {}
   return {
-    email: custom.email ?? ((digits) => `${digits}@whatsapp.invalid`),
+    email: custom.email ?? ((digits) => `${digits}.${randomPart()}@whatsapp.invalid`),
     enabled,
+    explicit: option !== undefined && option !== false,
     name: custom.name ?? (() => ''),
   }
 }

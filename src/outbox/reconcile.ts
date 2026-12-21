@@ -96,7 +96,15 @@ const findUnknown = async (
         limit: outgoing.length,
         overrideAccess: true,
         pagination: false,
-        where: { remoteId: { in: outgoing.map((remote) => remote.id) } },
+        where: {
+          and: [
+            { remoteId: { in: outgoing.map((remote) => remote.id) } },
+            // Server IDs are unique only on one server, and tenants can use different ones.
+            message.tenantKey
+              ? { tenantKey: { equals: message.tenantKey } }
+              : { tenantKey: { exists: false } },
+          ],
+        },
       })
     : { docs: [] }
   const knownIds = new Set((known.docs as unknown as WhatsAppMessageDoc[]).map((d) => d.remoteId))

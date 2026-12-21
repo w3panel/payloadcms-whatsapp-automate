@@ -189,7 +189,7 @@ if (result.status === 'verified') {
 }
 ```
 
-Pass `returnTo`, the page to come back to, and the replies in WhatsApp link to it: a person on a phone taps once to return to the site, where the page finishes the sign-in. It must be an absolute `http` or `https` URL your app chose.
+Pass `returnTo`, the page to come back to, and the replies in WhatsApp link to it: a person on a phone taps once to return to the site, where the page finishes the sign-in. It must be an absolute `http` or `https` URL your app chose, without spaces or line breaks.
 
 Keep `pollToken` with the browser that started and out of URLs. It is what stops anyone else from collecting the result.
 
@@ -213,7 +213,7 @@ It adds `phoneNumber` and `phoneNumberVerified` to the auth collection when they
 
 | Endpoint | Does |
 | --- | --- |
-| `/api/whatsapp-automate/auth/start` | `{ purpose, returnTo? }`: `sign-in`, or `link` for a signed-in user. `returnTo` is a page of this site (the request's origin, `serverURL` or a `csrf` origin) to link in the replies. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `/api/whatsapp-automate/auth/start` | `{ purpose, returnTo? }`: `sign-in`, or `link` for a signed-in user. `returnTo` is a page of this site (`serverURL` or a `csrf` origin, never the request's Host) to link in the replies. Returns `id`, `pollToken`, `code`, `link` and `message` |
 | `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, and `newAccount: true` when it created the account, or `no_account` with sign-up off. A link ends in `linked` with the masked number, or `number_in_use` |
 | `/api/whatsapp-automate/auth/link` | `{ id, pollToken }`. Only needed when `status` answers `verified`: adds the number to the signed-in account |
 
@@ -261,7 +261,9 @@ Without `onLink`, or when it throws, the page shows the number and calls `authCl
 
 An account is found only by a number already proven on it. A first sign-in with a number nobody has proven creates the account, with both plugins:
 
-- With better-auth, the user gets the proven number and the email `<digits>@whatsapp.invalid`, an address that never receives mail. With Payload's auth, the same email and a random password nobody knows.
+- With better-auth, the user gets the proven number and an email `<digits>.<random>@whatsapp.invalid`, an address that never receives mail and nobody can take first. With Payload's auth, the same email and a random password nobody knows.
+- Payload's auth creates no account in the admin user collection unless `signUp` is set: Payload's default access trusts every account there. better-auth keeps sign-up closed where `emailAndPassword.disableSignUp` is set, unless `signUp` is set.
+- When the account cannot be made (a hook refuses it, a required field is missing), `status` answers `sign_up_failed` and nothing changes.
 - Change them with `signUp: { email: (digits) => ..., name: (digits) => ... }`.
 - Turn it off with `signUp: false`, or, when the option is left out, with the environment variable `WHATSAPP_SIGN_UP=false`. A number nobody has then gets `no_account`, and creating the account is left to your app.
 

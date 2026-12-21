@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Sign-up with WhatsApp: a first sign-in with a number nobody has proven creates the account, in `whatsappAuth` and `whatsappPayloadAuth`, and `status` answers `signed_in` with `newAccount: true`. On by default; `signUp: false`, or `WHATSAPP_SIGN_UP=false` when the option is left out, keeps `no_account`
+- Sign-up is never on by default in Payload's admin user collection, and follows better-auth's `disableSignUp`. A failed sign-up answers `sign_up_failed` and leaves other accounts' numbers alone. The default email has a random part
+- A tenant without WhatsApp answers a webhook or tool call as a wrong secret does (401), and a bad value in a tenant's settings is logged and turns only that part off
+- `idempotencyKey` must not contain `|` when tenants are used
 - `returnTo` on `startWhatsAppVerification` and both `start` endpoints: the replies in WhatsApp link back to that page. The endpoints accept only a page of the site (Payload) or a trusted origin (better-auth). New `returnTo` field on `whatsapp-verifications` (create a migration)
 - `connection.baseUrl` defaults to `https://automation.technewwings.com` (`DEFAULT_SERVER_URL`), so only an API key is needed. `connection` itself is optional
 - `tenants`: one WhatsApp account per tenant, such as each store of a multi-store app. Messages, events and verifications keep the tenant in a new `tenantKey` field (create a migration); sends, status checks, webhooks (`/webhook/<tenant>`), tools (`/tools/<tenant>/<name>`), verification and `checkWhatsAppConnection` use that tenant's connection and secrets. Handlers, tools and `onLink` receive `tenant`

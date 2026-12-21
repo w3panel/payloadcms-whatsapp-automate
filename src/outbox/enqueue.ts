@@ -62,6 +62,10 @@ const enqueue = async (args: SendArgs, message: object): Promise<SendWhatsAppRes
   const { payload, req } = args
   const shared = getRuntime(payload)
   const idempotencyKey = required(args.idempotencyKey, 'idempotencyKey', 255)
+  if (shared.tenants && idempotencyKey.includes('|')) {
+    // `|` separates a tenant from its keys, so a key with one could land on another tenant's.
+    throw new WhatsAppInputError('idempotencyKey must not contain "|" when tenants are used')
+  }
   const tenant = await resolveTenant(shared, args.tenant, req)
   const runtime = await forTenant(payload, shared, tenant)
   const request = {

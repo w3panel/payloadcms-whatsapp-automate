@@ -35,7 +35,8 @@ export type WhatsAppPayloadAuthOptions = {
   /**
    * Creates the account on a first sign-in with an unknown number, with a random password
    * nobody knows. On by default; `false`, or `WHATSAPP_SIGN_UP=false` in the environment,
-   * answers `no_account` instead.
+   * answers `no_account` instead. In the admin user collection, whose accounts Payload trusts
+   * by default, it is off unless this option turns it on.
    */
   signUp?: WhatsAppSignUpOption
   /** Field marking the number as proven. Added when missing. Default `phoneNumberVerified`. */
@@ -46,14 +47,15 @@ const PROVEN = 'whatsappNumberProven'
 const MAX_BODY_BYTES = 4096
 
 /**
- * A page of this site to link in the replies: on the origin the request came to, the
- * `serverURL`, or an origin in `csrf`. Anything else could send people to another site.
+ * A page of this site to link in the replies: on the `serverURL` or an origin in `csrf`. Not
+ * the origin the request came to, which a Host header can set. Anything else could send
+ * people to another site.
  */
 const ownPage = (req: PayloadRequest, value: unknown): string | undefined | false => {
   if (value === undefined || value === null || value === '') return undefined
   if (typeof value !== 'string' || !isReturnUrl(value)) return false
   const { config } = req.payload
-  const origins = [req.url, config.serverURL, ...(config.csrf ?? [])]
+  const origins = [config.serverURL, ...(config.csrf ?? [])]
     .filter((origin): origin is string => typeof origin === 'string' && URL.canParse(origin))
     .map((origin) => new URL(origin).origin)
   return origins.includes(new URL(value).origin) ? value : false
@@ -99,6 +101,11 @@ export const whatsappPayloadAuth =
     const verifiedField = options.verifiedField ?? 'phoneNumberVerified'
     const formatPhone = options.formatPhone ?? ((digits: string) => `+${digits}`)
     const signUp = signUpSettings(options.signUp)
+    // Payload's default access lets any account of the admin collection do everything.
+    // Payload fills in `admin.user` only after plugins run: the first auth collection.
+    const adminSlug =
+      config.admin?.user ?? config.collections?.find((collection) => collection.auth)?.slug
+    const mayCreate = signUp.enabled && (signUp.explicit || slug !== adminSlug)
 
     const fields = {
       collection: slug,
@@ -228,28 +235,45 @@ export const whatsappPayloadAuth =
         let user = await findProven()
         const newAccount = !user
         if (!user) {
-          if (!signUp.enabled) return json({ status: 'no_account' })
-          const created = await payload.create({
-            collection: slug,
-            data: {
-              email: signUp.email(claimed.phone),
-              password: randomToken(),
-              // A new account has no mail to verify: the proven number is its proof.
-              ...(collectionConfig.auth.verify ? { _verified: true } : {}),
-            },
-            disableVerificationEmail: true,
-            overrideAccess: true,
-            req,
-          })
-          await linkWhatsAppNumber({
-            ...fields,
-            payload,
-            phone: claimed.phone,
-            req,
-            userId: created.id,
-          })
+          if (!mayCreate) return json({ status: 'no_account' })
+          let createdId: number | string | undefined
+          try {
+            const created = await payload.create({
+              collection: slug,
+              data: {
+                email: signUp.email(claimed.phone),
+                password: randomToken(),
+                // A new account has no mail to verify: the proven number is its proof.
+                ...(collectionConfig.auth.verify ? { _verified: true } : {}),
+              },
+              disableVerificationEmail: true,
+              overrideAccess: true,
+              req,
+            })
+            createdId = created.id
+            // Only now do accounts that merely typed the number in give it up.
+            const linked = await linkWhatsAppNumber({
+              ...fields,
+              payload,
+              phone: claimed.phone,
+              req,
+              userId: created.id,
+            })
+            if (linked !== 'linked') throw new Error('The number is proven on another account')
+          } catch (error) {
+            payload.logger.error({
+              err: error,
+              msg: 'Could not create an account for a WhatsApp sign-in',
+            })
+            if (createdId !== undefined) {
+              await payload
+                .delete({ id: createdId, collection: slug, overrideAccess: true, req })
+                .catch(() => undefined)
+            }
+            return json({ status: 'sign_up_failed' })
+          }
           user = await findProven()
-          if (!user) return json({ status: 'no_account' })
+          if (!user) return json({ status: 'sign_up_failed' })
         }
         user.collection = slug
         user._strategy = 'local-jwt'

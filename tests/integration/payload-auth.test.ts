@@ -25,6 +25,8 @@ const setup = async (verification: object = {}, authOptions: WhatsAppPayloadAuth
         body: JSON.stringify(body),
         headers: {
           'Content-Type': 'application/json',
+          // As a browser sends it: with `serverURL` set, Payload takes cookies only from its origin.
+          Origin: 'https://app.test',
           'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14) Version/17 Safari/605',
           ...(cookie ? { Cookie: cookie } : {}),
         },
@@ -127,6 +129,10 @@ describe('Payload auth plugin', () => {
     expect(
       (await call('start', { purpose: 'sign-in', returnTo: 'javascript:alert(1)' })).status,
     ).toBe(400)
+    expect(
+      (await call('start', { purpose: 'sign-in', returnTo: 'https://app.test/a\nb' })).status,
+    ).toBe(400)
+    // Only `serverURL` counts as this site, never the Host a request names.
     const { status } = await call('start', {
       purpose: 'sign-in',
       returnTo: 'https://app.test/login',
@@ -135,8 +141,34 @@ describe('Payload auth plugin', () => {
     expect((await app.find('whatsapp-verifications'))[0]?.returnTo).toBe('https://app.test/login')
   })
 
+  it('creates no account in the admin collection unless told to', async () => {
+    const { browser, send } = await setup()
+    const call = browser()
+    const { body: started } = await call('start', { purpose: 'sign-in' })
+    await send(started.code)
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('status', mine)).body).toEqual({ status: 'no_account' })
+    expect(await app.find('users')).toHaveLength(0)
+  })
+
+  it('answers sign_up_failed when the account cannot be made, and changes nothing', async () => {
+    const { browser, createUser, send, user } = await setup(
+      {},
+      { signUp: { email: () => 'taken@example.com' } },
+    )
+    await createUser('taken@example.com')
+    const holder = await createUser('typed@example.com', { number: `+${PHONE}`, verified: false })
+    const call = browser()
+    const { body: started } = await call('start', { purpose: 'sign-in' })
+    await send(started.code)
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('status', mine)).body).toEqual({ status: 'sign_up_failed' })
+    expect((await user(holder)).phoneNumber).toBe(`+${PHONE}`)
+    expect(await app.find('users')).toHaveLength(2)
+  })
+
   it('creates the account on a first sign-in, taking the number from an unproven holder', async () => {
-    const { browser, createUser, send, user } = await setup()
+    const { browser, createUser, send, user } = await setup({}, { signUp: true })
     const holder = await createUser('typed@example.com', { number: `+${PHONE}`, verified: false })
     const call = browser()
     const { body: started } = await call('start', { purpose: 'sign-in' })
@@ -152,7 +184,7 @@ describe('Payload auth plugin', () => {
       await app.payload.find({
         collection: 'users',
         overrideAccess: true,
-        where: { email: { equals: `${PHONE}@whatsapp.invalid` } },
+        where: { email: { like: `${PHONE}.` } },
       })
     ).docs
     expect(created).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })

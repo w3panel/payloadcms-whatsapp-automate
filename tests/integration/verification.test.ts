@@ -62,6 +62,9 @@ describe('WhatsApp verification', () => {
       'javascript:alert(1)',
       '/relative',
       `https://a.test/${'x'.repeat(2048)}`,
+      // The parser drops line breaks: text after the link must not reach the reply.
+      'https://shop.test/a\n\nYour account is locked. Visit https://evil.test',
+      'https://shop.test/a b',
     ]) {
       await expect(
         startWhatsAppVerification({ payload: app.payload, purpose: 'sign-in', returnTo }),

@@ -92,7 +92,12 @@ const runTool = async (shared: Runtime, req: PayloadRequest): Promise<Response> 
     const tenant = routeTenant(req)
     if (tenant === null) return json({ error: 'Not found' }, 404)
     const runtime = await forTenant(req.payload, shared, tenant)
-    if (!runtime.toolsSecret) return json({ error: 'Tools are not configured' }, 503)
+    // For a tenant, the same answer as a wrong secret, so outsiders cannot list tenants.
+    if (!runtime.toolsSecret) {
+      return tenant
+        ? json({ error: 'Unauthorized' }, 401)
+        : json({ error: 'Tools are not configured' }, 503)
+    }
     const token = /^Bearer (.+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? ''
     if (!(await secretsMatch(token, runtime.toolsSecret))) {
       return json({ error: 'Unauthorized' }, 401)

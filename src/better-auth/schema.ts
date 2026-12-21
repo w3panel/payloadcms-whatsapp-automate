@@ -52,5 +52,6 @@ export type WhatsAppStatusReply =
         | 'received'
         | 'rejected'
         | 'signed_in'
+        | 'sign_up_failed'
         | 'unknown'
     }

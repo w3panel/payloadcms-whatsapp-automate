@@ -48,7 +48,12 @@ const receive = async (shared: Runtime, req: PayloadRequest): Promise<Response> 
     const tenant = routeTenant(req)
     if (tenant === null) return json({ error: 'Not found' }, 404)
     const runtime = await forTenant(req.payload, shared, tenant)
-    if (!runtime.webhookSecret) return json({ error: 'Webhook is not configured' }, 503)
+    // For a tenant, the same answer as a wrong secret, so outsiders cannot list tenants.
+    if (!runtime.webhookSecret) {
+      return tenant
+        ? json({ error: 'Invalid signature' }, 401)
+        : json({ error: 'Webhook is not configured' }, 503)
+    }
     const body = await readBody(req, MAX_BODY_BYTES)
     if (!body) return json({ error: 'Body is too large' }, 413)
     const signature = req.headers.get('x-webhook-signature')

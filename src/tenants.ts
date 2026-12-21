@@ -91,22 +91,42 @@ export const forTenant = async (
   }
   checkTenant(tenant)
   const connection = (await runtime.tenants.connection({ payload, tenant })) ?? {}
+  // A tenant's values come from its settings at run time: a bad one turns that part off and is
+  // logged, instead of failing every request of the tenant.
+  const checked = <T>(name: string, read: () => T): T | undefined => {
+    try {
+      return read()
+    } catch (error) {
+      payload.logger.warn({
+        msg: `WhatsApp ${name} of a tenant is invalid: ${(error as Error).message}`,
+        tenant,
+      })
+      return undefined
+    }
+  }
   const { allowInsecureHttp, fetch, timeoutMs } = runtime.clientDefaults
+  const baseUrl = checked('baseUrl', () => serverUrl(connection.baseUrl, allowInsecureHttp))
+  // A bad URL must not send the key to the default server instead: the client stays unset.
+  const badUrl = Boolean(connection.baseUrl?.trim()) && !baseUrl
   return {
     ...runtime,
     account: connection.account?.trim() || undefined,
     client: createWhatsMateClient({
-      apiKey: connection.apiKey?.trim() || undefined,
-      baseUrl: serverUrl(connection.baseUrl, allowInsecureHttp),
+      apiKey: badUrl ? undefined : connection.apiKey?.trim() || undefined,
+      baseUrl,
       fetch,
       timeoutMs,
     }),
     tenant,
-    toolsSecret: secret(connection.toolsSecret, 'toolsSecret'),
+    toolsSecret: checked('toolsSecret', () => secret(connection.toolsSecret, 'toolsSecret')),
     verification: runtime.verification && {
       ...runtime.verification,
-      number: businessNumber(connection.verificationNumber, 'verificationNumber'),
+      number: checked('verificationNumber', () =>
+        businessNumber(connection.verificationNumber, 'verificationNumber'),
+      ),
     },
-    webhookSecret: secret(connection.webhookSecret, 'webhookSecret'),
+    webhookSecret: checked('webhookSecret', () =>
+      secret(connection.webhookSecret, 'webhookSecret'),
+    ),
   }
 }
