@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { createWhatsMateClient, WhatsMateError } from '../src'
+import { createWhatsMateClient, DEFAULT_SERVER_URL, WhatsMateError } from '../src'
 import { API_KEY, createFakeServer, timeoutError } from './fakeServer'
 
 const PHONE = '919876543210'
@@ -97,6 +97,21 @@ describe('WhatsMate client', () => {
       expect([error.code, error.outcome]).toEqual(['invalid_response', 'unknown'])
     },
   )
+
+  it('uses the TechNewWings server when no URL is given', async () => {
+    const urls: string[] = []
+    const client = createWhatsMateClient({
+      apiKey: API_KEY,
+      baseUrl: ' ',
+      fetch: (async (url: string) => {
+        urls.push(String(url))
+        return Response.json({ data: { status: 'ok' }, status: 'success' })
+      }) as unknown as typeof fetch,
+    })
+    await client.health()
+    expect(urls[0]?.startsWith(`${DEFAULT_SERVER_URL}/`)).toBe(true)
+    expect(DEFAULT_SERVER_URL).toBe('https://automation.technewwings.com')
+  })
 
   it('reports missing configuration without a request', async () => {
     const error = await errorFrom(createWhatsMateClient({}).health())

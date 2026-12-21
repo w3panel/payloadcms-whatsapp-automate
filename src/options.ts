@@ -9,7 +9,8 @@ export type WhatsAppAutomateOptions = {
     /** Who can read the message log and event inbox. Nobody by default. */
     read?: Access
   }
-  connection: {
+  /** Where to send. Only `apiKey` is needed for the default server. */
+  connection?: {
     /** Name of the WhatsApp account on the server. Its default account is used when empty. */
     account?: string
     /** Allow a plain `http://` server, for example on a private network. */
@@ -147,7 +148,7 @@ const days = (value: number | undefined, name: string, minimum: number): number 
  * builds often run without them. Values that are present but wrong stop the app from starting.
  */
 export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
-  const { connection, jobs, logging, phone, retention, tools, verification, webhook } = options
+  const { connection = {}, jobs, logging, phone, retention, tools, verification, webhook } = options
 
   const countryCode = clean(phone?.defaultCountryCode)?.replace(/^\+/, '')
   if (countryCode && !/^[1-9]\d{0,2}$/.test(countryCode)) {

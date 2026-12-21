@@ -16,7 +16,7 @@ export type { ToolInputSchema, WhatsAppTool } from './tools.js'
 export { checkWhatsAppConnection } from './connection.js'
 export type { WhatsAppConnectionStatus } from './connection.js'
 
-export { createWhatsMateClient, WhatsMateError } from './client.js'
+export { createWhatsMateClient, DEFAULT_SERVER_URL, WhatsMateError } from './client.js'
 export type {
   RemoteMessageStatus,
   SendTemplateInput,

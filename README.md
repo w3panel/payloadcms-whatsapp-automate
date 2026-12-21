@@ -1,6 +1,6 @@
 # @wtree/payloadcms-whatsapp-automate
 
-Connects [Payload CMS](https://payloadcms.com) to a WhatsMate or [Whatomate](https://github.com/shridarpatil/whatomate) server.
+Connects [Payload CMS](https://payloadcms.com) to WhatsApp through [TechNewWings Automation](https://automation.technewwings.com), or through your own WhatsMate or [Whatomate](https://github.com/shridarpatil/whatomate) server.
 
 - **Send** template and text messages through a durable outbox that does not message people twice.
 - **Receive** signed webhooks in an inbox, and handle them in background jobs.
@@ -25,9 +25,9 @@ export default buildConfig({
   plugins: [
     whatsappAutomate({
       connection: {
-        baseUrl: process.env.WHATSMATE_URL,
         apiKey: process.env.WHATSMATE_API_KEY,
         account: 'main', // the account's name on the server
+        // baseUrl: process.env.WHATSMATE_URL, // only for your own server
       },
       webhook: { secret: process.env.WHATSMATE_WEBHOOK_SECRET },
       phone: { defaultCountryCode: '91' },
@@ -37,7 +37,9 @@ export default buildConfig({
 })
 ```
 
-The plugin adds two collections, so create and run a database migration.
+Without `baseUrl`, the plugin uses `https://automation.technewwings.com`. Create the API key there, or on your own server.
+
+The plugin adds three collections, so create and run a database migration.
 
 On MongoDB there is no migration to run, but Payload builds the unique indexes in the background at startup, and duplicates are not stopped until they exist. Set `ensureIndexes: true` on `mongooseAdapter` for the first start with the plugin, and do not turn off `autoIndex` unless you create the indexes yourself.
 
@@ -276,7 +278,8 @@ It never throws. `createWhatsMateClient({ baseUrl, apiKey })` gives direct acces
 | Option | Default | |
 | --- | --- | --- |
 | `enabled` | `true` | `false` sends nothing and adds no endpoints. The database schema stays the same |
-| `connection.baseUrl`, `.apiKey` | | Must be `https`, except on localhost |
+| `connection.apiKey` | | API key of a user on the server |
+| `connection.baseUrl` | `https://automation.technewwings.com` | Your own server. Must be `https`, except on localhost |
 | `connection.account` | server's default | Account name on the server |
 | `connection.timeoutMs` | `15000` | At most 60000 |
 | `connection.allowInsecureHttp` | `false` | For a server on a private network |

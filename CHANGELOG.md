@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `connection.baseUrl` defaults to `https://automation.technewwings.com` (`DEFAULT_SERVER_URL`), so only an API key is needed. `connection` itself is optional
 - Payload 4 support (`>=4.0.0-beta.15`). One build serves Payload 3 and 4: the plugin no longer calls `definePlugin`, whose signature changed, and its collections turn off Payload 4's `authorship`
 
 ### Changed
