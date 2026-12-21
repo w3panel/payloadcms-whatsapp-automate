@@ -4,7 +4,7 @@ import { memoryAdapter } from 'better-auth/adapters/memory'
 import { createAuthClient } from 'better-auth/client'
 import { phoneNumber } from 'better-auth/plugins'
 import { receiveWhatsAppMessage } from '../../src'
-import { whatsappAuth } from '../../src/better-auth'
+import { whatsappAuth, type WhatsAppAuthOptions } from '../../src/better-auth'
 import { whatsappAuthClient } from '../../src/better-auth/client'
 import { PHONE, startApp, type TestApp } from './harness'
 
@@ -14,7 +14,7 @@ const OTHER_PHONE = '919811111111'
 let app: TestApp
 afterEach(() => app.destroy())
 
-const setup = async (linkOnYes = false) => {
+const setup = async (linkOnYes = false, authOptions: Partial<WhatsAppAuthOptions> = {}) => {
   // The users live in better-auth's own database here, so the app says how a number is added.
   let link: (userId: string, phone: string) => Promise<void> = async () => {}
   app = await startApp({
@@ -33,7 +33,10 @@ const setup = async (linkOnYes = false) => {
     baseURL: ORIGIN,
     database: memoryAdapter({ account: [], session: [], user: [], verification: [] }),
     emailAndPassword: { enabled: true },
-    plugins: [phoneNumber({ sendOTP: () => {} }), whatsappAuth({ getPayload: () => app.payload })],
+    plugins: [
+      phoneNumber({ sendOTP: () => {} }),
+      whatsappAuth({ getPayload: () => app.payload, ...authOptions }),
+    ],
     secret: 'better-auth-secret-0123456789abcdef',
   })
   const context = await auth.$context
@@ -120,8 +123,8 @@ describe('better-auth plugin', () => {
     expect(started.message).toContain('sign in to HappenCare')
   })
 
-  it('does not sign in by a number that is unknown or unproven', async () => {
-    const { browser, send, signUp } = await setup()
+  it('does not sign in by a number that is unknown or unproven, with sign-up off', async () => {
+    const { browser, send, signUp } = await setup(false, { signUp: false })
     await signUp('typed@example.com', { number: `+${PHONE}`, verified: false })
     const call = browser()
     const { body: started } = await call('/whatsapp/start', { purpose: 'sign-in' })
@@ -129,6 +132,61 @@ describe('better-auth plugin', () => {
     const mine = { id: started.id, pollToken: started.pollToken }
     expect((await call('/whatsapp/status', mine)).body).toEqual({ status: 'no_account' })
     expect((await call('/whatsapp/start', { purpose: 'link' })).status).toBe(401)
+  })
+
+  it('accepts a trusted page to go back to, and no other', async () => {
+    const { browser } = await setup()
+    const call = browser()
+    expect(
+      (await call('/whatsapp/start', { purpose: 'sign-in', returnTo: 'https://evil.test/' }))
+        .status,
+    ).toBe(400)
+    const { status } = await call('/whatsapp/start', {
+      purpose: 'sign-in',
+      returnTo: `${ORIGIN}/sign-in`,
+    })
+    expect(status).toBe(200)
+    expect((await app.find('whatsapp-verifications'))[0]?.returnTo).toBe(`${ORIGIN}/sign-in`)
+  })
+
+  it('creates the account on a first sign-in, taking the number from an unproven holder', async () => {
+    const { auth, browser, send, signUp, user } = await setup()
+    const holder = await signUp('typed@example.com', { number: `+${PHONE}`, verified: false })
+    const call = browser()
+    const { body: started } = await call('/whatsapp/start', { purpose: 'sign-in' })
+    await send(started.code)
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('/whatsapp/status', mine)).body).toEqual({
+      newAccount: true,
+      status: 'signed_in',
+    })
+    expect((await call('/whatsapp/start', { purpose: 'link' })).status).toBe(200)
+    expect((await user(holder.id)).phoneNumber).toBeNull()
+    const context = await auth.$context
+    const created = await context.internalAdapter.findUserByEmail(`${PHONE}@whatsapp.invalid`)
+    expect(created?.user).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })
+
+    // The next sign-in finds that account.
+    const again = browser()
+    const { body: second } = await again('/whatsapp/start', { purpose: 'sign-in' })
+    await send(second.code)
+    expect(
+      (await again('/whatsapp/status', { id: second.id, pollToken: second.pollToken })).body,
+    ).toEqual({ status: 'signed_in' })
+  })
+
+  it('turns sign-up off with WHATSAPP_SIGN_UP=false', async () => {
+    process.env.WHATSAPP_SIGN_UP = 'false'
+    try {
+      const { browser, send } = await setup()
+      const call = browser()
+      const { body: started } = await call('/whatsapp/start', { purpose: 'sign-in' })
+      await send(started.code)
+      const mine = { id: started.id, pollToken: started.pollToken }
+      expect((await call('/whatsapp/status', mine)).body).toEqual({ status: 'no_account' })
+    } finally {
+      delete process.env.WHATSAPP_SIGN_UP
+    }
   })
 
   it('links a number after the page confirms it, taking it from an unproven holder', async () => {

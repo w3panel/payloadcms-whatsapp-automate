@@ -189,6 +189,8 @@ if (result.status === 'verified') {
 }
 ```
 
+Pass `returnTo`, the page to come back to, and the replies in WhatsApp link to it: a person on a phone taps once to return to the site, where the page finishes the sign-in. It must be an absolute `http` or `https` URL your app chose.
+
 Keep `pollToken` with the browser that started and out of URLs. It is what stops anyone else from collecting the result.
 
 The YES step is on by default. Without it, someone talked into sending a stranger's code would sign that stranger in to their own account. Turn it off with `confirm: false` only when the number is not used to sign in.
@@ -211,8 +213,8 @@ It adds `phoneNumber` and `phoneNumberVerified` to the auth collection when they
 
 | Endpoint | Does |
 | --- | --- |
-| `/api/whatsapp-automate/auth/start` | `{ purpose }`: `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
-| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, or `no_account`. A link ends in `linked` with the masked number, or `number_in_use` |
+| `/api/whatsapp-automate/auth/start` | `{ purpose, returnTo? }`: `sign-in`, or `link` for a signed-in user. `returnTo` is a page of this site (the request's origin, `serverURL` or a `csrf` origin) to link in the replies. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, and `newAccount: true` when it created the account, or `no_account` with sign-up off. A link ends in `linked` with the masked number, or `number_in_use` |
 | `/api/whatsapp-automate/auth/link` | `{ id, pollToken }`. Only needed when `status` answers `verified`: adds the number to the signed-in account |
 
 A sign-in runs the collection's `beforeLogin` and `afterLogin` hooks and uses its sessions and token lifetime. Only these endpoints can mark a number as proven: setting `phoneNumberVerified` through the API has no effect, and changing the number clears it.
@@ -251,11 +253,19 @@ Without `onLink`, or when it throws, the page shows the number and calls `authCl
 
 | Call | Does |
 | --- | --- |
-| `authClient.whatsapp.start({ purpose })` | `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
-| `authClient.whatsapp.status({ id, pollToken })` | `pending`, `received`, `rejected`, `expired`, `claimed`. A sign-in ends in `signed_in`, with the session cookie set, or `no_account`. A link ends in `linked` or `number_in_use` when `verification.onLink` is set, and otherwise stops at `verified` with the masked number |
+| `authClient.whatsapp.start({ purpose, returnTo })` | `sign-in`, or `link` for a signed-in user. `returnTo` must be a trusted origin. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `authClient.whatsapp.status({ id, pollToken })` | `pending`, `received`, `rejected`, `expired`, `claimed`. A sign-in ends in `signed_in`, with the session cookie set and `newAccount: true` when it created the account, or `no_account` with sign-up off. A link ends in `linked` or `number_in_use` when `verification.onLink` is set, and otherwise stops at `verified` with the masked number |
 | `authClient.whatsapp.link({ id, pollToken })` | Only needed when `status` answers `verified`: adds the number to the signed-in account |
 
-An account is found only by a number already proven on it. A number nobody has gets `no_account`, and creating the account is left to your app. A number typed on another account but never proven there is removed from it when someone else proves it.
+### Accounts made by the first sign-in
+
+An account is found only by a number already proven on it. A first sign-in with a number nobody has proven creates the account, with both plugins:
+
+- With better-auth, the user gets the proven number and the email `<digits>@whatsapp.invalid`, an address that never receives mail. With Payload's auth, the same email and a random password nobody knows.
+- Change them with `signUp: { email: (digits) => ..., name: (digits) => ... }`.
+- Turn it off with `signUp: false`, or, when the option is left out, with the environment variable `WHATSAPP_SIGN_UP=false`. A number nobody has then gets `no_account`, and creating the account is left to your app.
+
+A number typed on another account but never proven there is removed from it when someone else proves it.
 
 ## One account per tenant
 

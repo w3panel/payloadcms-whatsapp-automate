@@ -5,7 +5,7 @@ import type {
 } from '../collections/verifications.js'
 import type { Runtime } from '../options.js'
 import { sha256Hex } from '../crypto.js'
-import { normalizePhone } from '../privacy.js'
+import { normalizePhone, WhatsAppInputError } from '../privacy.js'
 import { getRuntime, isoAfter, toDatabaseId, VERIFICATIONS } from '../runtime.js'
 import { findOne, updateIf } from '../store.js'
 import { forTenant, resolveTenant } from '../tenants.js'
@@ -22,7 +22,7 @@ const randomCode = (): string =>
     .map((byte) => ALPHABET[byte & 31])
     .join('')
 
-const randomToken = (): string =>
+export const randomToken = (): string =>
   [...crypto.getRandomValues(new Uint8Array(32))]
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('')
@@ -45,6 +45,12 @@ export type StartWhatsAppVerificationArgs = {
   /** `link` adds the number to `userId`'s account. `sign-in` finds the account by number. */
   purpose: WhatsAppVerificationPurpose
   req?: PayloadRequest
+  /**
+   * The page to come back to, such as the sign-in page. The replies in WhatsApp link to it, so
+   * a person on a phone taps once to return to the site. An absolute `http` or `https` URL that
+   * your app chose: never take it from a request unchecked.
+   */
+  returnTo?: string
   /**
    * The tenant whose business number the code is sent to, with the `tenants` option. Default:
    * the tenant of `req`. Only a message to that tenant's number can prove the code.
@@ -76,6 +82,7 @@ export const startWhatsAppVerification = async ({
   payload,
   purpose,
   req,
+  returnTo,
   tenant: named,
   userId,
 }: StartWhatsAppVerificationArgs): Promise<StartWhatsAppVerificationResult> => {
@@ -85,6 +92,9 @@ export const startWhatsAppVerification = async ({
   const number = (await forTenant(payload, shared, tenant)).verification?.number
   if (purpose === 'link' && userId === undefined) {
     throw new Error('Linking a WhatsApp number needs the signed-in user')
+  }
+  if (returnTo !== undefined && !isReturnUrl(returnTo)) {
+    throw new WhatsAppInputError('returnTo must be an absolute http or https URL')
   }
   const code = `${prefix}-${randomCode()}`
   const pollToken = randomToken()
@@ -97,6 +107,7 @@ export const startWhatsAppVerification = async ({
       expiresAt,
       pollHash: await hash(pollToken),
       purpose,
+      returnTo,
       status: 'pending',
       tenantKey: tenant,
       userId: userId === undefined ? undefined : String(userId),
@@ -136,7 +147,18 @@ export type ReceiveWhatsAppMessageResult = {
 
 const INVALID =
   'That code is not valid or has expired. Please start again on the website to get a new one.'
+/** Whether a URL can be linked in a reply: absolute, `http` or `https`, and not too long. */
+export const isReturnUrl = (value: string): boolean => {
+  if (value.length > 2048 || !URL.canParse(value)) return false
+  const { protocol } = new URL(value)
+  return protocol === 'https:' || protocol === 'http:'
+}
+
 const DONE = 'Confirmed. Go back to your browser to continue.'
+
+/** A reply, with the way back to the site when the attempt has one. */
+const withReturn = (reply: string, attempt: Pick<WhatsAppVerificationDoc, 'returnTo'>): string =>
+  attempt.returnTo ? `${reply}\n\nGo back: ${attempt.returnTo}` : reply
 
 /**
  * What to tell the sender once their number is proven. A link is finished here when the app
@@ -146,10 +168,10 @@ const DONE = 'Confirmed. Go back to your browser to continue.'
 const finish = async (
   payload: Payload,
   { appName, onLink }: Verification,
-  attempt: Pick<WhatsAppVerificationDoc, 'id' | 'purpose' | 'tenantKey' | 'userId'>,
+  attempt: Pick<WhatsAppVerificationDoc, 'id' | 'purpose' | 'returnTo' | 'tenantKey' | 'userId'>,
   phone: string,
 ): Promise<string> => {
-  if (attempt.purpose !== 'link' || !onLink || !attempt.userId) return DONE
+  if (attempt.purpose !== 'link' || !onLink || !attempt.userId) return withReturn(DONE, attempt)
   let result: 'linked' | 'number_in_use'
   try {
     result = await onLink({
@@ -161,7 +183,7 @@ const finish = async (
   } catch (error) {
     // The attempt stays `verified`, so the page that started it can still finish the link.
     payload.logger.error({ err: error, msg: 'Could not link a verified WhatsApp number' })
-    return DONE
+    return withReturn(DONE, attempt)
   }
   await updateIf<WhatsAppVerificationDoc>(
     payload,
@@ -169,9 +191,12 @@ const finish = async (
     { and: [{ id: { equals: attempt.id } }, { status: { equals: 'verified' } }] },
     { status: 'claimed' },
   )
-  return result === 'linked'
-    ? `Done. This WhatsApp number is now connected to ${appName}.`
-    : `This WhatsApp number is already connected to another ${appName} account, so nothing was changed.`
+  return withReturn(
+    result === 'linked'
+      ? `Done. This WhatsApp number is now connected to ${appName}.`
+      : `This WhatsApp number is already connected to another ${appName} account, so nothing was changed.`,
+    attempt,
+  )
 }
 
 /**
@@ -250,7 +275,7 @@ export const receiveWhatsAppMessage = async ({
     if (current.phone !== sender) return { handled: true, reply: INVALID }
     if (current.status === 'received') return { handled: true, reply: prompt }
     if (current.status === 'verified' || current.status === 'claimed') {
-      return { handled: true, reply: DONE }
+      return { handled: true, reply: withReturn(DONE, current) }
     }
     return { handled: true, reply: INVALID }
   }

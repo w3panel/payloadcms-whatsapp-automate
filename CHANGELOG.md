@@ -7,14 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0-beta.1] - 2026-12-21
+
 ### Added
 
+- Sign-up with WhatsApp: a first sign-in with a number nobody has proven creates the account, in `whatsappAuth` and `whatsappPayloadAuth`, and `status` answers `signed_in` with `newAccount: true`. On by default; `signUp: false`, or `WHATSAPP_SIGN_UP=false` when the option is left out, keeps `no_account`
+- `returnTo` on `startWhatsAppVerification` and both `start` endpoints: the replies in WhatsApp link back to that page. The endpoints accept only a page of the site (Payload) or a trusted origin (better-auth). New `returnTo` field on `whatsapp-verifications` (create a migration)
 - `connection.baseUrl` defaults to `https://automation.technewwings.com` (`DEFAULT_SERVER_URL`), so only an API key is needed. `connection` itself is optional
 - `tenants`: one WhatsApp account per tenant, such as each store of a multi-store app. Messages, events and verifications keep the tenant in a new `tenantKey` field (create a migration); sends, status checks, webhooks (`/webhook/<tenant>`), tools (`/tools/<tenant>/<name>`), verification and `checkWhatsAppConnection` use that tenant's connection and secrets. Handlers, tools and `onLink` receive `tenant`
 - Payload 4 support (`>=4.0.0-beta.15`). One build serves Payload 3 and 4: the plugin no longer calls `definePlugin`, whose signature changed, and its collections turn off Payload 4's `authorship`
 
 ### Changed
 
+- **Behaviour change:** a first WhatsApp sign-in with an unknown number creates the account; it answered `no_account` before. Set `signUp: false` to keep that
 - Internal jobs are queued with `overrideAccess: true`, because Payload 4 checks `jobs.access.queue` by default. The README's examples pass it to `payload.jobs.run` too
 - The README and `package.json` link to [TechNewWings open source](https://technewwings.com/open-source)
 

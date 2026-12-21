@@ -17,10 +17,16 @@ const schema = <T>(validate: (value: Record<string, unknown>) => Result<T>) => (
 
 const required = (path: string) => ({ issues: [{ message: 'Required', path: [path] }] })
 
-export const startBody = schema<{ purpose: WhatsAppVerificationPurpose }>(({ purpose }) =>
-  purpose === 'sign-in' || purpose === 'link'
-    ? { value: { purpose } }
-    : { issues: [{ message: 'Must be "sign-in" or "link"', path: ['purpose'] }] },
+export const startBody = schema<{ purpose: WhatsAppVerificationPurpose; returnTo?: string }>(
+  ({ purpose, returnTo }) => {
+    if (purpose !== 'sign-in' && purpose !== 'link') {
+      return { issues: [{ message: 'Must be "sign-in" or "link"', path: ['purpose'] }] }
+    }
+    if (returnTo !== undefined && (typeof returnTo !== 'string' || returnTo.length > 2048)) {
+      return { issues: [{ message: 'Must be a URL', path: ['returnTo'] }] }
+    }
+    return { value: { purpose, returnTo: returnTo || undefined } }
+  },
 )
 
 export type AttemptBody = { id: string; pollToken: string }
@@ -34,6 +40,8 @@ export const attemptBody = schema<AttemptBody>(({ id, pollToken }) => {
 /** What `/whatsapp/status` answers. */
 export type WhatsAppStatusReply =
   | { phone: string; status: 'linked' | 'verified' }
+  /** `newAccount` when this sign-in created the account. */
+  | { newAccount: true; status: 'signed_in' }
   | {
       status:
         | 'claimed'

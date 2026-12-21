@@ -23,6 +23,8 @@ export type WhatsAppVerificationDoc = {
   contactId?: null | string
   createdAt: string
   device?: null | string
+  /** The page to go back to, linked in the replies. */
+  returnTo?: null | string
   expiresAt: string
   id: number | string
   phone?: null | string
@@ -64,6 +66,7 @@ export const verificationsCollection = (): CollectionConfig => ({
     { name: 'phone', type: 'text', index: true },
     { name: 'contactId', type: 'text' },
     { name: 'device', type: 'text' },
+    { name: 'returnTo', type: 'text' },
     { name: 'expiresAt', type: 'date', index: true, required: true },
   ],
   timestamps: true,

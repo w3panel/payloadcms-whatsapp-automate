@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { receiveWhatsAppMessage } from '../../src'
-import { whatsappPayloadAuth } from '../../src/payload-auth'
+import { whatsappPayloadAuth, type WhatsAppPayloadAuthOptions } from '../../src/payload-auth'
 import { PHONE, startApp, type TestApp } from './harness'
 
 const OTHER_PHONE = '919811111111'
@@ -9,11 +9,11 @@ const PASSWORD = 'correct-horse-battery'
 let app: TestApp
 afterEach(() => app.destroy())
 
-const setup = async (verification: object = {}) => {
+const setup = async (verification: object = {}, authOptions: WhatsAppPayloadAuthOptions = {}) => {
   app = await startApp(
     { verification: { appName: 'HappenCare', confirm: false, ...verification } },
     [],
-    [whatsappPayloadAuth()],
+    [whatsappPayloadAuth(authOptions)],
   )
 
   /** One browser: keeps the auth cookie it is given. */
@@ -107,8 +107,8 @@ describe('Payload auth plugin', () => {
     expect((await thief('start', { purpose: 'link' })).status).toBe(401)
   })
 
-  it('does not sign in by a number that is unknown or unproven', async () => {
-    const { browser, createUser, send } = await setup()
+  it('does not sign in by a number that is unknown or unproven, with sign-up off', async () => {
+    const { browser, createUser, send } = await setup({}, { signUp: false })
     await createUser('typed@example.com', { number: `+${PHONE}`, verified: false })
     const call = browser()
     const { body: started } = await call('start', { purpose: 'sign-in' })
@@ -116,6 +116,53 @@ describe('Payload auth plugin', () => {
     const mine = { id: started.id, pollToken: started.pollToken }
     expect((await call('status', mine)).body).toEqual({ status: 'no_account' })
     expect((await call('start', { purpose: 'link' })).status).toBe(401)
+  })
+
+  it('accepts a page of this site to go back to, and no other', async () => {
+    const { browser } = await setup()
+    const call = browser()
+    expect(
+      (await call('start', { purpose: 'sign-in', returnTo: 'https://evil.test/' })).status,
+    ).toBe(400)
+    expect(
+      (await call('start', { purpose: 'sign-in', returnTo: 'javascript:alert(1)' })).status,
+    ).toBe(400)
+    const { status } = await call('start', {
+      purpose: 'sign-in',
+      returnTo: 'https://app.test/login',
+    })
+    expect(status).toBe(200)
+    expect((await app.find('whatsapp-verifications'))[0]?.returnTo).toBe('https://app.test/login')
+  })
+
+  it('creates the account on a first sign-in, taking the number from an unproven holder', async () => {
+    const { browser, createUser, send, user } = await setup()
+    const holder = await createUser('typed@example.com', { number: `+${PHONE}`, verified: false })
+    const call = browser()
+    const { body: started } = await call('start', { purpose: 'sign-in' })
+    await send(started.code)
+    const mine = { id: started.id, pollToken: started.pollToken }
+    expect((await call('status', mine)).body).toMatchObject({
+      newAccount: true,
+      status: 'signed_in',
+    })
+    expect((await call('start', { purpose: 'link' })).status).toBe(200)
+    expect((await user(holder)).phoneNumber).toBeNull()
+    const [created] = (
+      await app.payload.find({
+        collection: 'users',
+        overrideAccess: true,
+        where: { email: { equals: `${PHONE}@whatsapp.invalid` } },
+      })
+    ).docs
+    expect(created).toMatchObject({ phoneNumber: `+${PHONE}`, phoneNumberVerified: true })
+
+    const again = browser()
+    const { body: second } = await again('start', { purpose: 'sign-in' })
+    await send(second.code)
+    const reply = await again('status', { id: second.id, pollToken: second.pollToken })
+    expect(reply.body.status).toBe('signed_in')
+    expect(reply.body.newAccount).toBeUndefined()
   })
 
   it('links a number when the sender confirms, taking it from an unproven holder', async () => {
