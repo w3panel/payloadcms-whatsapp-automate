@@ -3,8 +3,13 @@ import type { Payload } from 'payload'
 import { APIError, createAuthEndpoint, getSessionFromCtx } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import { maskPhone } from '../privacy.js'
-import { checkWhatsAppVerification, startWhatsAppVerification } from '../verify/core.js'
+import {
+  checkWhatsAppVerification,
+  isReturnUrl,
+  startWhatsAppVerification,
+} from '../verify/core.js'
 import { describeDevice } from '../verify/device.js'
+import { signUpSettings, type WhatsAppSignUpOption } from '../verify/signup.js'
 import { attemptBody, startBody, type WhatsAppStatusReply } from './schema.js'
 
 export type { WhatsAppStatusReply } from './schema.js'
@@ -16,6 +21,11 @@ export type WhatsAppAuthOptions = {
   phoneField?: string
   /** How a proven number is stored on the user. Default `+` and digits. */
   formatPhone?: (digits: string) => string
+  /**
+   * Creates the account on a first sign-in with an unknown number. On by default; `false`, or
+   * `WHATSAPP_SIGN_UP=false` in the environment, answers `no_account` instead.
+   */
+  signUp?: WhatsAppSignUpOption
   /** User field that marks the number as proven. Default `phoneNumberVerified`. */
   verifiedField?: string
 }
@@ -31,13 +41,14 @@ type UserRow = Record<string, unknown> & { id: string }
  * `linkWhatsAppNumber`), and `status` then answers `linked` or `number_in_use`. Without it, a
  * link stops at `verified` and the page completes it with `link`.
  *
- * An account is found only by a number already proven on it. A number nobody has is answered
- * with `no_account`: creating accounts is left to the app.
+ * An account is found only by a number already proven on it. A number nobody has proven gets a
+ * new account, unless `signUp` is off, when it is answered with `no_account`.
  */
 export const whatsappAuth = (options: WhatsAppAuthOptions) => {
   const phoneField = options.phoneField ?? 'phoneNumber'
   const verifiedField = options.verifiedField ?? 'phoneNumberVerified'
   const formatPhone = options.formatPhone ?? ((digits: string) => `+${digits}`)
+  const signUp = signUpSettings(options.signUp)
 
   return {
     id: 'whatsapp',
@@ -46,13 +57,18 @@ export const whatsappAuth = (options: WhatsAppAuthOptions) => {
         '/whatsapp/start',
         { body: startBody, method: 'POST' },
         async (ctx) => {
-          const { purpose } = ctx.body
+          const { purpose, returnTo } = ctx.body
           const session = purpose === 'link' ? await getSessionFromCtx(ctx) : null
           if (purpose === 'link' && !session) throw new APIError('UNAUTHORIZED')
+          // Only a trusted origin is linked in the replies, as for better-auth's own callbacks.
+          if (returnTo && (!isReturnUrl(returnTo) || !ctx.context.isTrustedOrigin(returnTo))) {
+            throw new APIError('BAD_REQUEST', { message: 'returnTo must be a trusted origin' })
+          }
           const started = await startWhatsAppVerification({
             device: describeDevice(ctx.headers?.get('user-agent') ?? null),
             payload: await options.getPayload(),
             purpose,
+            returnTo,
             userId: session?.user.id,
           })
           return ctx.json(started)
@@ -104,12 +120,54 @@ export const whatsappAuth = (options: WhatsAppAuthOptions) => {
             ],
             limit: 1,
           })
-          const user = users[0]
-          if (!user) return ctx.json({ status: 'no_account' as const })
+          let user = users[0]
+          const newAccount = !user
+          if (!user) {
+            // An app that closed sign-up keeps it closed unless this plugin is told otherwise.
+            const closed = ctx.context.options.emailAndPassword?.disableSignUp === true
+            if (!signUp.enabled || (closed && !signUp.explicit)) {
+              return ctx.json({ status: 'no_account' as const })
+            }
+            const phone = formatPhone(claimed.phone)
+            let created: undefined | UserRow
+            try {
+              created = (await ctx.context.internalAdapter.createUser(
+                {
+                  email: signUp.email(claimed.phone),
+                  emailVerified: false,
+                  name: signUp.name(claimed.phone),
+                },
+                // Named to better-auth's `validateUserInfo` gate, which can still refuse it.
+                { method: 'whatsapp' },
+              )) as UserRow
+              // Only now do accounts that typed the number in, never proving it, give it up.
+              const holders = await ctx.context.adapter.findMany<UserRow>({
+                model: 'user',
+                where: [{ field: phoneField, value: phone }],
+              })
+              for (const holder of holders) {
+                await ctx.context.internalAdapter.updateUser(holder.id, { [phoneField]: null })
+              }
+              user = (await ctx.context.internalAdapter.updateUser(created.id, {
+                [phoneField]: phone,
+                [verifiedField]: true,
+              })) as UserRow
+            } catch (error) {
+              ctx.context.logger.error('Could not create an account for a WhatsApp sign-in', error)
+              if (created) {
+                await ctx.context.internalAdapter.deleteUser(created.id).catch(() => undefined)
+              }
+              return ctx.json({ status: 'sign_up_failed' as const })
+            }
+          }
           const session = await ctx.context.internalAdapter.createSession(user.id)
           if (!session) throw new APIError('INTERNAL_SERVER_ERROR')
           await setSessionCookie(ctx, { session, user: user as never })
-          return ctx.json({ status: 'signed_in' as const })
+          return ctx.json(
+            newAccount
+              ? { newAccount: true, status: 'signed_in' as const }
+              : { status: 'signed_in' as const },
+          )
         },
       ),
 

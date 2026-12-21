@@ -78,8 +78,12 @@ export class WhatsMateError extends Error {
   }
 }
 
+/** The server used when no `baseUrl` is given. */
+export const DEFAULT_SERVER_URL = 'https://automation.technewwings.com'
+
 export type WhatsMateClientOptions = {
   apiKey?: string
+  /** Default `https://automation.technewwings.com`. */
   baseUrl?: string
   fetch?: typeof fetch
   /** Covers the whole request, including reading the response. Default 15 seconds. */
@@ -148,9 +152,10 @@ const statusError = (status: number, message: string, headers: Headers): WhatsMa
 /** Typed client for the HTTP API of a WhatsMate or Whatomate server. */
 export const createWhatsMateClient = (options: WhatsMateClientOptions) => {
   const request = async <T>(path: string, init: RequestOptions = {}): Promise<T> => {
-    const { apiKey, baseUrl } = options
-    if (!baseUrl || !apiKey) {
-      throw new WhatsMateError('The WhatsMate server URL or API key is not set', {
+    const apiKey = options.apiKey?.trim()
+    const baseUrl = options.baseUrl?.trim() || DEFAULT_SERVER_URL
+    if (!apiKey) {
+      throw new WhatsMateError('The WhatsMate API key is not set', {
         code: 'not_configured',
         outcome: 'not_sent',
         retryable: true,

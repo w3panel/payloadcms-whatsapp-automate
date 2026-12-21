@@ -1,15 +1,27 @@
+import * as payloadModule from 'payload'
 import {
   buildConfig,
   type CollectionConfig,
-  createPayloadRequest,
   type Endpoint,
   getPayload,
   type Payload,
+  type PayloadRequest,
   type Plugin,
+  type SanitizedConfig,
   type Where,
 } from 'payload'
 import { whatsappAutomate, type WhatsAppAutomateOptions } from '../../src'
 import { API_KEY, createFakeServer, type FakeServer } from '../fakeServer'
+
+// Payload 4 renamed the helper that turns a web request into an authenticated PayloadRequest.
+type FromWebRequest = (args: {
+  config: Promise<SanitizedConfig>
+  payloadInstanceCacheKey?: string
+  request: Request
+}) => Promise<PayloadRequest>
+const payloadExports = payloadModule as unknown as Record<string, FromWebRequest | undefined>
+const fromWebRequest = (payloadExports.createPayloadRequestFromWebRequest ??
+  payloadExports.createPayloadRequest)!
 
 export const WEBHOOK_SECRET = 'webhook-secret-0123456789'
 export const TOOLS_SECRET = 'tools-secret-0123456789'
@@ -115,6 +127,7 @@ export const startApp = async (
       ...plugins,
     ],
     secret: 'integration-secret-0123456789abcdef',
+    serverURL: 'https://app.test',
     telemetry: false,
   })
   const key = `integration-${instance}`
@@ -134,7 +147,11 @@ export const startApp = async (
 
   const runJobs = async () => {
     for (let round = 0; round < 20; round++) {
-      const { noJobsRemaining } = await payload.jobs.run({ limit: 100, queue: 'whatsapp' })
+      const { noJobsRemaining } = await payload.jobs.run({
+        limit: 100,
+        overrideAccess: true,
+        queue: 'whatsapp',
+      })
       if (noJobsRemaining) return
     }
   }
@@ -159,25 +176,35 @@ export const startApp = async (
       })
     }
     // One round: jobs these queue for later are left waiting.
-    await payload.jobs.run({ limit: 100, queue: 'whatsapp' })
+    await payload.jobs.run({ limit: 100, overrideAccess: true, queue: 'whatsapp' })
     await runJobs()
   }
 
   const call: TestApp['call'] = async (path, init) => {
     const request = new Request(`https://app.test/api${path}`, { method: 'POST', ...init })
-    const [name] = path.split('/').slice(-1)
-    const endpoint = ((config.endpoints || []) as Endpoint[]).find(
-      ({ path: pattern }) => pattern === path || pattern.replace(':name', name!) === path,
-    )
+    // Matches `:param` segments the way Payload's router does.
+    const parts = path.split('/')
+    let routeParams: Record<string, string> = {}
+    const endpoint = ((config.endpoints || []) as Endpoint[]).find(({ path: pattern }) => {
+      const wanted = pattern.split('/')
+      if (wanted.length !== parts.length) return false
+      const params: Record<string, string> = {}
+      const matches = wanted.every((part, index) => {
+        if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(parts[index]!)
+        return part.startsWith(':') || part === parts[index]
+      })
+      if (matches) routeParams = params
+      return matches
+    })
     if (!endpoint) return new Response(null, { status: 404 })
     // The same instance, so the request is authenticated against this app's database.
-    const req = await createPayloadRequest({
+    const req = await fromWebRequest({
       config: Promise.resolve(config),
       payloadInstanceCacheKey: key,
       request,
     })
     req.payload = payload
-    req.routeParams = { name }
+    req.routeParams = routeParams
     return endpoint.handler(req)
   }
 

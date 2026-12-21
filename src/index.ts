@@ -1,4 +1,5 @@
 export { whatsappAutomate } from './plugin.js'
+export type { WhatsAppTenantConnection, WhatsAppTenantsOptions } from './tenants.js'
 export type { WhatsAppAutomateOptions, WhatsAppLinkHandler } from './options.js'
 
 export { sendWhatsAppTemplate, sendWhatsAppText } from './outbox/enqueue.js'
@@ -16,7 +17,7 @@ export type { ToolInputSchema, WhatsAppTool } from './tools.js'
 export { checkWhatsAppConnection } from './connection.js'
 export type { WhatsAppConnectionStatus } from './connection.js'
 
-export { createWhatsMateClient, WhatsMateError } from './client.js'
+export { createWhatsMateClient, DEFAULT_SERVER_URL, WhatsMateError } from './client.js'
 export type {
   RemoteMessageStatus,
   SendTemplateInput,

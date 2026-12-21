@@ -45,6 +45,33 @@ describe('WhatsApp verification', () => {
     expect(await check(attempt)).toEqual({ phone: PHONE, purpose: 'sign-in', status: 'verified' })
   })
 
+  it('links back to the page that started, in the replies', async () => {
+    await start()
+    const attempt = await startWhatsAppVerification({
+      payload: app.payload,
+      purpose: 'sign-in',
+      returnTo: 'https://shop.test/sign-in?next=%2Faccount',
+    })
+    expect((await receive(attempt.message)).reply).not.toContain('Go back')
+    expect((await receive('yes')).reply).toBe(
+      'Confirmed. Go back to your browser to continue.\n\nGo back: https://shop.test/sign-in?next=%2Faccount',
+    )
+    // The same code again answers the same way.
+    expect((await receive(attempt.message)).reply).toContain('Go back: https://shop.test/sign-in')
+    for (const returnTo of [
+      'javascript:alert(1)',
+      '/relative',
+      `https://a.test/${'x'.repeat(2048)}`,
+      // The parser drops line breaks: text after the link must not reach the reply.
+      'https://shop.test/a\n\nYour account is locked. Visit https://evil.test',
+      'https://shop.test/a b',
+    ]) {
+      await expect(
+        startWhatsAppVerification({ payload: app.payload, purpose: 'sign-in', returnTo }),
+      ).rejects.toThrow('returnTo')
+    }
+  })
+
   it('gives the result to one claim only', async () => {
     await start({ confirm: false })
     const attempt = await begin('link', 7)

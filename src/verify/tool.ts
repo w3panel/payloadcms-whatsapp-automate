@@ -34,7 +34,7 @@ export const whatsappVerificationTool = (name = 'verify_whatsapp'): WhatsAppTool
     description:
       'Checks an incoming message for a verification code or a YES/NO answer to one. ' +
       'Returns `handled` and, when true, the `reply` to send.',
-    handler: ({ input: { contactId, message, phone }, payload }) =>
-      receiveWhatsAppMessage({ contactId, payload, phone, text: message }),
+    handler: ({ input: { contactId, message, phone }, payload, tenant }) =>
+      receiveWhatsAppMessage({ contactId, payload, phone, tenant, text: message }),
     input,
   })

@@ -1,3 +1,5 @@
+import { TENANT_FIELD } from '../tenants.js'
+import { versionedCollectionDefaults } from '../compat.js'
 import type { Access, CollectionConfig } from 'payload'
 import type { Runtime } from '../options.js'
 import { MESSAGES } from '../runtime.js'
@@ -28,6 +30,8 @@ export type MessageRequest =
   | { account?: string; kind: 'text'; phone: string; text: string }
 
 export type WhatsAppMessageDoc = {
+  /** Set with the `tenants` option. */
+  tenantKey?: null | string
   acceptedAt?: null | string
   account?: null | string
   attempts: number
@@ -54,6 +58,7 @@ const closed: Access = () => false
 
 /** Outbox and message log. Written only by the plugin. */
 export const messagesCollection = (runtime: Runtime, read: Access = closed): CollectionConfig => ({
+  ...versionedCollectionDefaults(),
   slug: MESSAGES,
   labels: { plural: 'WhatsApp messages', singular: 'WhatsApp message' },
   access: { create: closed, delete: closed, read, update: closed },
@@ -67,6 +72,7 @@ export const messagesCollection = (runtime: Runtime, read: Access = closed): Col
   lockDocuments: false,
   fields: [
     { name: 'idempotencyKey', type: 'text', index: true, required: true, unique: true },
+    { name: TENANT_FIELD, type: 'text', index: true, label: 'Tenant' },
     {
       name: 'status',
       type: 'select',

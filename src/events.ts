@@ -54,6 +54,8 @@ export type WhatsAppEventHandler<TEvent = WhatsAppEvent> = (args: {
   event: TEvent
   payload: Payload
   req: PayloadRequest
+  /** The tenant whose webhook received the event, with the `tenants` option. */
+  tenant?: string
 }) => Promise<void> | void
 
 export type WhatsAppEventHandlers = {

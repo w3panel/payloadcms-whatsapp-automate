@@ -3,6 +3,7 @@ import type { Runtime } from './options.js'
 import { secretsMatch } from './crypto.js'
 import { json, readBody } from './http.js'
 import { redact } from './privacy.js'
+import { forTenant, routeTenant } from './tenants.js'
 
 const MAX_INPUT_BYTES = 64 * 1024
 
@@ -29,6 +30,8 @@ type ToolHandler<TInput> = (args: {
   input: TInput
   payload: Payload
   req: PayloadRequest
+  /** The tenant in the URL, with the `tenants` option. Return only that tenant's data. */
+  tenant?: string
 }) => object | Promise<object>
 
 export type WhatsAppTool = {
@@ -74,12 +77,27 @@ const issuePath = (issue: ValidationIssue): string =>
     .map((part) => String(typeof part === 'object' && part !== null ? part.key : part))
     .join('.')
 
-/** Runs a declared tool. Always `POST`, so input stays out of URLs and their logs. */
-export const toolsEndpoint = (runtime: Runtime): Endpoint => ({
-  method: 'post',
-  path: '/whatsapp-automate/tools/:name',
-  handler: async (req) => {
-    if (!runtime.toolsSecret) return json({ error: 'Tools are not configured' }, 503)
+/**
+ * Runs a declared tool. Always `POST`, so input stays out of URLs and their logs. With the
+ * `tenants` option, `/tools/<tenant>/<name>` runs it for that tenant, with its own secret.
+ */
+export const toolsEndpoints = (shared: Runtime): Endpoint[] =>
+  [
+    '/whatsapp-automate/tools/:name',
+    ...(shared.tenants ? ['/whatsapp-automate/tools/:tenant/:name'] : []),
+  ].map((path) => ({ method: 'post', path, handler: async (req) => runTool(shared, req) }))
+
+const runTool = async (shared: Runtime, req: PayloadRequest): Promise<Response> => {
+  {
+    const tenant = routeTenant(req)
+    if (tenant === null) return json({ error: 'Not found' }, 404)
+    const runtime = await forTenant(req.payload, shared, tenant)
+    // For a tenant, the same answer as a wrong secret, so outsiders cannot list tenants.
+    if (!runtime.toolsSecret) {
+      return tenant
+        ? json({ error: 'Unauthorized' }, 401)
+        : json({ error: 'Tools are not configured' }, 503)
+    }
     const token = /^Bearer (.+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? ''
     if (!(await secretsMatch(token, runtime.toolsSecret))) {
       return json({ error: 'Unauthorized' }, 401)
@@ -111,12 +129,12 @@ export const toolsEndpoint = (runtime: Runtime): Endpoint => ({
       } else {
         input = {}
       }
-      return json(await tool.handler({ input, payload: req.payload, req }))
+      return json(await tool.handler({ input, payload: req.payload, req, tenant }))
     } catch (error) {
       if (error instanceof WhatsAppToolError) return json({ error: error.message }, error.status)
       const message = redact(error instanceof Error ? error.message : String(error))
-      req.payload.logger.error({ msg: `WhatsApp tool "${tool.name}" failed: ${message}` })
+      req.payload.logger.error({ msg: `WhatsApp tool "${tool.name}" failed: ${message}`, tenant })
       return json({ error: 'Tool failed' }, 500)
     }
-  },
-})
+  }
+}

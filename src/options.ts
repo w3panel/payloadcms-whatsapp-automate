@@ -1,4 +1,5 @@
 import type { Access, Payload } from 'payload'
+import type { WhatsAppTenantsOptions } from './tenants.js'
 import type { WhatsMateClientOptions } from './client.js'
 import type { WhatsAppEventHandlers } from './events.js'
 import type { WhatsAppTool } from './tools.js'
@@ -9,7 +10,8 @@ export type WhatsAppAutomateOptions = {
     /** Who can read the message log and event inbox. Nobody by default. */
     read?: Access
   }
-  connection: {
+  /** Where to send. Only `apiKey` is needed for the default server. */
+  connection?: {
     /** Name of the WhatsApp account on the server. Its default account is used when empty. */
     account?: string
     /** Allow a plain `http://` server, for example on a private network. */
@@ -39,6 +41,13 @@ export type WhatsAppAutomateOptions = {
   }
   /** Days to keep finished records, applied by the maintenance run. Kept forever when empty. */
   retention?: { eventsDays?: number; messagesDays?: number }
+  /**
+   * One WhatsApp account per tenant, such as each store of a multi-store app. Each message,
+   * event and verification keeps its tenant, and uses that tenant's connection and secrets.
+   * `connection`, `webhook.secret`, `tools.secret` and `verification.number` stay the defaults
+   * for work without a tenant.
+   */
+  tenants?: WhatsAppTenantsOptions
   tools?: {
     items: WhatsAppTool[]
     /** Bearer token the flow must send. Tools answer 503 while it is empty. */
@@ -84,6 +93,8 @@ export type WhatsAppLinkHandler = (args: {
   payload: Payload
   /** The proven number: digits with the country code, without `+`. */
   phone: string
+  /** The tenant the attempt was started for, with the `tenants` option. */
+  tenant?: string
   /** The account that started the attempt. */
   userId: string
 }) => 'linked' | 'number_in_use' | Promise<'linked' | 'number_in_use'>
@@ -91,6 +102,8 @@ export type WhatsAppLinkHandler = (args: {
 export type Runtime = {
   account?: string
   client: WhatsMateClient
+  /** Connection settings that every tenant shares. */
+  clientDefaults: { allowInsecureHttp?: boolean; fetch?: typeof fetch; timeoutMs?: number }
   defaultCountryCode?: string
   enabled: boolean
   logging: { messageText: boolean; phoneNumbers: boolean }
@@ -98,6 +111,9 @@ export type Runtime = {
   on: WhatsAppEventHandlers
   queue: string
   retention: { eventsDays?: number; messagesDays?: number }
+  /** The tenant this runtime belongs to. Empty for the defaults. */
+  tenant?: string
+  tenants?: WhatsAppTenantsOptions
   tools: Map<string, WhatsAppTool>
   toolsSecret?: string
   verification?: {
@@ -119,13 +135,16 @@ const fail = (message: string): never => {
 
 const clean = (value: string | undefined): string | undefined => value?.trim() || undefined
 
-const secret = (value: string | undefined, name: string): string | undefined => {
+export const secret = (value: string | undefined, name: string): string | undefined => {
   const trimmed = clean(value)
   if (trimmed && trimmed.length < 16) fail(`${name} must have at least 16 characters`)
   return trimmed
 }
 
-const serverUrl = (value: string | undefined, allowInsecureHttp = false): string | undefined => {
+export const serverUrl = (
+  value: string | undefined,
+  allowInsecureHttp = false,
+): string | undefined => {
   const trimmed = clean(value)
   if (!trimmed) return undefined
   if (!URL.canParse(trimmed)) fail('connection.baseUrl is not a valid URL')
@@ -135,6 +154,15 @@ const serverUrl = (value: string | undefined, allowInsecureHttp = false): string
     fail('connection.baseUrl must use https, because it carries the API key')
   }
   return trimmed
+}
+
+/** Digits only, with the country code. */
+export const businessNumber = (value: string | undefined, name: string): string | undefined => {
+  const number = clean(value)?.replace(/\D/g, '')
+  if (number !== undefined && !/^[1-9]\d{7,14}$/.test(number)) {
+    fail(`${name} must be a phone number with its country code`)
+  }
+  return number
 }
 
 const days = (value: number | undefined, name: string, minimum: number): number | undefined => {
@@ -147,7 +175,7 @@ const days = (value: number | undefined, name: string, minimum: number): number 
  * builds often run without them. Values that are present but wrong stop the app from starting.
  */
 export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
-  const { connection, jobs, logging, phone, retention, tools, verification, webhook } = options
+  const { connection = {}, jobs, logging, phone, retention, tools, verification, webhook } = options
 
   const countryCode = clean(phone?.defaultCountryCode)?.replace(/^\+/, '')
   if (countryCode && !/^[1-9]\d{0,2}$/.test(countryCode)) {
@@ -166,10 +194,7 @@ export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
   if (!/^[A-Z]{1,6}$/.test(prefix)) fail('verification.codePrefix must be 1 to 6 letters')
   const ttlMinutes = verification?.ttlMinutes ?? 10
   if (!(ttlMinutes >= 1 && ttlMinutes <= 60)) fail('verification.ttlMinutes must be 1 to 60')
-  const number = clean(verification?.number)?.replace(/\D/g, '')
-  if (number !== undefined && !/^[1-9]\d{7,14}$/.test(number)) {
-    fail('verification.number must be a phone number with its country code')
-  }
+  const number = businessNumber(verification?.number, 'verification.number')
   const toolMap = new Map((tools?.items ?? []).map((tool) => [tool.name, tool]))
   if (toolMap.size !== (tools?.items.length ?? 0)) fail('tool names must be unique')
 
@@ -181,6 +206,11 @@ export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
       fetch: connection.fetch,
       timeoutMs,
     }),
+    clientDefaults: {
+      allowInsecureHttp: connection.allowInsecureHttp,
+      fetch: connection.fetch,
+      timeoutMs,
+    },
     defaultCountryCode: countryCode,
     enabled: options.enabled ?? true,
     logging: {
@@ -195,6 +225,7 @@ export const normalizeOptions = (options: WhatsAppAutomateOptions): Runtime => {
       eventsDays: days(retention?.eventsDays, 'retention.eventsDays', 2),
       messagesDays: days(retention?.messagesDays, 'retention.messagesDays', 2),
     },
+    tenants: options.tenants,
     toolsSecret: secret(tools?.secret, 'tools.secret'),
     tools: toolMap,
     verification: verification && {

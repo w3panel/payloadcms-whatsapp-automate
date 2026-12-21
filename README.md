@@ -1,12 +1,12 @@
 # @wtree/payloadcms-whatsapp-automate
 
-Connects [Payload CMS](https://payloadcms.com) to a WhatsMate or [Whatomate](https://github.com/shridarpatil/whatomate) server.
+Connects [Payload CMS](https://payloadcms.com) to WhatsApp through [TechNewWings Automation](https://automation.technewwings.com), or through your own WhatsMate or [Whatomate](https://github.com/shridarpatil/whatomate) server.
 
 - **Send** template and text messages through a durable outbox that does not message people twice.
 - **Receive** signed webhooks in an inbox, and handle them in background jobs.
 - **Expose tools** that a chatbot flow on the server can call.
 
-Runs on Node.js and on Cloudflare Workers with D1. This is a beta: see [COMPATIBILITY.md](./COMPATIBILITY.md) for what has been tested.
+Works with Payload 3 and 4, on Node.js and on Cloudflare Workers with D1. This is a beta: see [COMPATIBILITY.md](./COMPATIBILITY.md) for what has been tested.
 
 Part of [TechNewWings open source](https://technewwings.com/open-source): Payload CMS plugins and tools built and maintained by TechNewWings.
 
@@ -25,9 +25,9 @@ export default buildConfig({
   plugins: [
     whatsappAutomate({
       connection: {
-        baseUrl: process.env.WHATSMATE_URL,
         apiKey: process.env.WHATSMATE_API_KEY,
         account: 'main', // the account's name on the server
+        // baseUrl: process.env.WHATSMATE_URL, // only for your own server
       },
       webhook: { secret: process.env.WHATSMATE_WEBHOOK_SECRET },
       phone: { defaultCountryCode: '91' },
@@ -37,7 +37,9 @@ export default buildConfig({
 })
 ```
 
-The plugin adds two collections, so create and run a database migration.
+Without `baseUrl`, the plugin uses `https://automation.technewwings.com`. Create the API key there, or on your own server.
+
+The plugin adds three collections, so create and run a database migration.
 
 On MongoDB there is no migration to run, but Payload builds the unique indexes in the background at startup, and duplicates are not stopped until they exist. Set `ensureIndexes: true` on `mongooseAdapter` for the first start with the plugin, and do not turn off `autoIndex` unless you create the indexes yourself.
 
@@ -60,15 +62,15 @@ Sending and event handling happen in Payload's job queue named `whatsapp`. **Not
 jobs: { autoRun: [{ cron: '* * * * *', queue: 'whatsapp' }] }
 
 // On Cloudflare Workers, from a cron trigger:
-await payload.jobs.run({ queue: 'whatsapp' })
+await payload.jobs.run({ queue: 'whatsapp', overrideAccess: true })
 ```
 
-To send right away, also call `payload.jobs.run({ queue: 'whatsapp' })` after the response, for example with `ctx.waitUntil` or Next.js `after`.
+To send right away, also call `payload.jobs.run({ queue: 'whatsapp', overrideAccess: true })` after the response, for example with `ctx.waitUntil` or Next.js `after`.
 
 Run maintenance about once an hour too. It recovers work whose job was lost in a crash, and applies `retention`. Set `jobs.sweepCron: '0 * * * *'` to use Payload's job schedules, or queue it yourself:
 
 ```ts
-await payload.jobs.queue({ task: 'whatsapp:reconcile', input: {}, queue: 'whatsapp' })
+await payload.jobs.queue({ task: 'whatsapp:reconcile', input: {}, queue: 'whatsapp', overrideAccess: true })
 ```
 
 ## Send a message
@@ -187,6 +189,8 @@ if (result.status === 'verified') {
 }
 ```
 
+Pass `returnTo`, the page to come back to, and the replies in WhatsApp link to it: a person on a phone taps once to return to the site, where the page finishes the sign-in. It must be an absolute `http` or `https` URL your app chose, without spaces or line breaks.
+
 Keep `pollToken` with the browser that started and out of URLs. It is what stops anyone else from collecting the result.
 
 The YES step is on by default. Without it, someone talked into sending a stranger's code would sign that stranger in to their own account. Turn it off with `confirm: false` only when the number is not used to sign in.
@@ -209,8 +213,8 @@ It adds `phoneNumber` and `phoneNumberVerified` to the auth collection when they
 
 | Endpoint | Does |
 | --- | --- |
-| `/api/whatsapp-automate/auth/start` | `{ purpose }`: `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
-| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, or `no_account`. A link ends in `linked` with the masked number, or `number_in_use` |
+| `/api/whatsapp-automate/auth/start` | `{ purpose, returnTo? }`: `sign-in`, or `link` for a signed-in user. `returnTo` is a page of this site (`serverURL` or a `csrf` origin, never the request's Host) to link in the replies. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `/api/whatsapp-automate/auth/status` | `{ id, pollToken }`. A sign-in ends in `signed_in`, with Payload's auth cookie set, and `newAccount: true` when it created the account, or `no_account` with sign-up off. A link ends in `linked` with the masked number, or `number_in_use` |
 | `/api/whatsapp-automate/auth/link` | `{ id, pollToken }`. Only needed when `status` answers `verified`: adds the number to the signed-in account |
 
 A sign-in runs the collection's `beforeLogin` and `afterLogin` hooks and uses its sessions and token lifetime. Only these endpoints can mark a number as proven: setting `phoneNumberVerified` through the API has no effect, and changing the number clears it.
@@ -249,11 +253,51 @@ Without `onLink`, or when it throws, the page shows the number and calls `authCl
 
 | Call | Does |
 | --- | --- |
-| `authClient.whatsapp.start({ purpose })` | `sign-in`, or `link` for a signed-in user. Returns `id`, `pollToken`, `code`, `link` and `message` |
-| `authClient.whatsapp.status({ id, pollToken })` | `pending`, `received`, `rejected`, `expired`, `claimed`. A sign-in ends in `signed_in`, with the session cookie set, or `no_account`. A link ends in `linked` or `number_in_use` when `verification.onLink` is set, and otherwise stops at `verified` with the masked number |
+| `authClient.whatsapp.start({ purpose, returnTo })` | `sign-in`, or `link` for a signed-in user. `returnTo` must be a trusted origin. Returns `id`, `pollToken`, `code`, `link` and `message` |
+| `authClient.whatsapp.status({ id, pollToken })` | `pending`, `received`, `rejected`, `expired`, `claimed`. A sign-in ends in `signed_in`, with the session cookie set and `newAccount: true` when it created the account, or `no_account` with sign-up off. A link ends in `linked` or `number_in_use` when `verification.onLink` is set, and otherwise stops at `verified` with the masked number |
 | `authClient.whatsapp.link({ id, pollToken })` | Only needed when `status` answers `verified`: adds the number to the signed-in account |
 
-An account is found only by a number already proven on it. A number nobody has gets `no_account`, and creating the account is left to your app. A number typed on another account but never proven there is removed from it when someone else proves it.
+### Accounts made by the first sign-in
+
+An account is found only by a number already proven on it. A first sign-in with a number nobody has proven creates the account, with both plugins:
+
+- With better-auth, the user gets the proven number and an email `<digits>.<random>@whatsapp.invalid`, an address that never receives mail and nobody can take first. With Payload's auth, the same email and a random password nobody knows.
+- Payload's auth creates no account in the admin user collection unless `signUp` is set: Payload's default access trusts every account there. better-auth keeps sign-up closed where `emailAndPassword.disableSignUp` is set, unless `signUp` is set.
+- When the account cannot be made (a hook refuses it, a required field is missing), `status` answers `sign_up_failed` and nothing changes.
+- Change them with `signUp: { email: (digits) => ..., name: (digits) => ... }`.
+- Turn it off with `signUp: false`, or, when the option is left out, with the environment variable `WHATSAPP_SIGN_UP=false`. A number nobody has then gets `no_account`, and creating the account is left to your app.
+
+A number typed on another account but never proven there is removed from it when someone else proves it.
+
+## One account per tenant
+
+In a multi-store or multi-tenant app, give each tenant its own WhatsApp account, number and secrets:
+
+```ts
+whatsappAutomate({
+  tenants: {
+    // Read from the store's settings. Called for each send, webhook and tool call, so cache it.
+    connection: async ({ payload, tenant }) => {
+      const store = await getStoreWhatsApp(payload, tenant)
+      return store && {
+        apiKey: store.apiKey,
+        account: store.account,
+        verificationNumber: store.number,
+        webhookSecret: store.webhookSecret,
+        toolsSecret: store.toolsSecret,
+      }
+    },
+    // The tenant of a request, used when a send or a verification names none.
+    fromRequest: (req) => req.context.storeSlug as string | undefined,
+  },
+})
+```
+
+- Pass `tenant` to `sendWhatsAppTemplate`, `sendWhatsAppText`, `startWhatsAppVerification` and `checkWhatsAppConnection`, or let `fromRequest` find it.
+- Point each tenant's webhook at `/api/whatsapp-automate/webhook/<tenant>`, and its flows at `/api/whatsapp-automate/tools/<tenant>/<name>`, each with that tenant's secret. Handlers, tools and `onLink` receive `tenant`.
+- Messages, events and verifications keep the tenant in a `tenantKey` field. A tenant without a connection sends nothing and its endpoints answer 503. Work for one tenant never uses another tenant's account, or the default one.
+- An idempotency key is unique within its tenant, and a code only works when it is sent to the number of the tenant that started it.
+- A tenant is 1 to 64 letters, digits, `_`, `.` or `-`.
 
 ## Check the connection
 
@@ -276,7 +320,8 @@ It never throws. `createWhatsMateClient({ baseUrl, apiKey })` gives direct acces
 | Option | Default | |
 | --- | --- | --- |
 | `enabled` | `true` | `false` sends nothing and adds no endpoints. The database schema stays the same |
-| `connection.baseUrl`, `.apiKey` | | Must be `https`, except on localhost |
+| `connection.apiKey` | | API key of a user on the server |
+| `connection.baseUrl` | `https://automation.technewwings.com` | Your own server. Must be `https`, except on localhost |
 | `connection.account` | server's default | Account name on the server |
 | `connection.timeoutMs` | `15000` | At most 60000 |
 | `connection.allowInsecureHttp` | `false` | For a server on a private network |
@@ -287,6 +332,7 @@ It never throws. `createWhatsMateClient({ baseUrl, apiKey })` gives direct acces
 | `jobs.queue` | `whatsapp` | |
 | `jobs.maxAttempts` | `5` | |
 | `jobs.sweepCron` | | Schedules maintenance. Adds Payload's job stats global |
+| `tenants.connection`, `.fromRequest` | | One account per tenant. See above |
 | `retention.messagesDays`, `.eventsDays` | keep forever | At least 2. Deleting a message also frees its idempotency key |
 | `logging.phoneNumbers`, `.messageText` | `false` | |
 | `verification.number` | | Business number with country code, for the `wa.me` link |

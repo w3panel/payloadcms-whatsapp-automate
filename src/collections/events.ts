@@ -1,3 +1,5 @@
+import { TENANT_FIELD } from '../tenants.js'
+import { versionedCollectionDefaults } from '../compat.js'
 import type { Access, CollectionConfig } from 'payload'
 import type { WhatsAppEvent } from '../events.js'
 import type { Runtime } from '../options.js'
@@ -6,6 +8,8 @@ import { EVENTS } from '../runtime.js'
 export type WhatsAppEventStatus = 'failed' | 'processed' | 'processing' | 'received'
 
 export type WhatsAppEventDoc = {
+  /** Set with the `tenants` option. */
+  tenantKey?: null | string
   attempts: number
   contactPhone?: null | string
   createdAt: string
@@ -23,6 +27,7 @@ const closed: Access = () => false
 
 /** Webhook inbox. Written only by the plugin. */
 export const eventsCollection = (runtime: Runtime, read: Access = closed): CollectionConfig => ({
+  ...versionedCollectionDefaults(),
   slug: EVENTS,
   labels: { plural: 'WhatsApp events', singular: 'WhatsApp event' },
   access: { create: closed, delete: closed, read, update: closed },
@@ -37,6 +42,7 @@ export const eventsCollection = (runtime: Runtime, read: Access = closed): Colle
   fields: [
     { name: 'event', type: 'text', index: true, required: true },
     { name: 'eventKey', type: 'text', index: true, required: true, unique: true },
+    { name: TENANT_FIELD, type: 'text', index: true, label: 'Tenant' },
     {
       name: 'status',
       type: 'select',

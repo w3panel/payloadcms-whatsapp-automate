@@ -4,6 +4,7 @@ import type { Runtime } from '../options.js'
 import { type WhatsMateClient, WhatsMateError, type WhatsMateMessage } from '../client.js'
 import { isoAfter, MESSAGES, RECONCILE_TASK, SEND_TASK, toDatabaseId } from '../runtime.js'
 import { findOne, updateIf } from '../store.js'
+import { forTenant } from '../tenants.js'
 
 /**
  * When to look up a message's status, in seconds after the previous look. The first one also
@@ -20,6 +21,8 @@ export const queueCheck = async (
   const delay = CHECK_DELAYS[check]
   if (delay === undefined) return
   await payload.jobs.queue({
+    // Internal work: Payload 4 checks `jobs.access.queue` unless told otherwise.
+    overrideAccess: true,
     input: { attempt: message.attempts, check, messageId: String(message.id) },
     queue: runtime.queue,
     task: RECONCILE_TASK,
@@ -33,6 +36,8 @@ export const queueSend = async (
   message: Pick<WhatsAppMessageDoc, 'id' | 'nextAttemptAt'>,
 ): Promise<void> => {
   await payload.jobs.queue({
+    // Internal work: Payload 4 checks `jobs.access.queue` unless told otherwise.
+    overrideAccess: true,
     input: { messageId: String(message.id) },
     queue: runtime.queue,
     task: SEND_TASK,
@@ -73,14 +78,15 @@ export type DeliveryResult = 'accepted' | 'failed' | 'retrying' | 'skipped' | 'u
 /** Sends one queued message. Safe to run twice: only one run can claim an attempt. */
 export const deliverMessage = async (
   payload: Payload,
-  runtime: Runtime,
+  shared: Runtime,
   messageId: string,
 ): Promise<DeliveryResult> => {
-  if (!runtime.enabled) return 'skipped'
+  if (!shared.enabled) return 'skipped'
   const id = toDatabaseId(payload, messageId)
   const message = await findOne<WhatsAppMessageDoc>({ payload }, MESSAGES, { id: { equals: id } })
   if (message?.status !== 'queued' || !message.request) return 'skipped'
   if (message.nextAttemptAt && Date.parse(message.nextAttemptAt) > Date.now()) return 'skipped'
+  const runtime = await forTenant(payload, shared, message.tenantKey)
 
   // Claim the attempt as `unknown` before calling the server. If this worker dies mid-request,
   // the message is already in the state that gets checked instead of sent again.
