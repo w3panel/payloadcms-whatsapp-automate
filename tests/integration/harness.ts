@@ -181,10 +181,20 @@ export const startApp = async (
 
   const call: TestApp['call'] = async (path, init) => {
     const request = new Request(`https://app.test/api${path}`, { method: 'POST', ...init })
-    const [name] = path.split('/').slice(-1)
-    const endpoint = ((config.endpoints || []) as Endpoint[]).find(
-      ({ path: pattern }) => pattern === path || pattern.replace(':name', name!) === path,
-    )
+    // Matches `:param` segments the way Payload's router does.
+    const parts = path.split('/')
+    let routeParams: Record<string, string> = {}
+    const endpoint = ((config.endpoints || []) as Endpoint[]).find(({ path: pattern }) => {
+      const wanted = pattern.split('/')
+      if (wanted.length !== parts.length) return false
+      const params: Record<string, string> = {}
+      const matches = wanted.every((part, index) => {
+        if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(parts[index]!)
+        return part.startsWith(':') || part === parts[index]
+      })
+      if (matches) routeParams = params
+      return matches
+    })
     if (!endpoint) return new Response(null, { status: 404 })
     // The same instance, so the request is authenticated against this app's database.
     const req = await fromWebRequest({
@@ -193,7 +203,7 @@ export const startApp = async (
       request,
     })
     req.payload = payload
-    req.routeParams = { name }
+    req.routeParams = routeParams
     return endpoint.handler(req)
   }
 

@@ -8,6 +8,7 @@ import type { Runtime } from '../options.js'
 import { WhatsMateError, type WhatsMateMessage } from '../client.js'
 import { redact } from '../privacy.js'
 import { MESSAGES, toDatabaseId } from '../runtime.js'
+import { forTenant } from '../tenants.js'
 import { findOne, updateIf } from '../store.js'
 import { queueCheck, queueSend } from './deliver.js'
 
@@ -183,15 +184,16 @@ const settleUnknown = async (
 /** Reads one message's status from the server, and looks again later until it is final. */
 export const checkMessage = async (
   payload: Payload,
-  runtime: Runtime,
+  shared: Runtime,
   input: { attempt: number; check: number; messageId: string },
 ): Promise<'skipped' | WhatsAppMessageStatus> => {
-  if (!runtime.enabled) return 'skipped'
+  if (!shared.enabled) return 'skipped'
   const message = await findOne<WhatsAppMessageDoc>({ payload }, MESSAGES, {
     id: { equals: toDatabaseId(payload, input.messageId) },
   })
   // A newer attempt has its own checks.
   if (!message || message.attempts !== input.attempt) return 'skipped'
+  const runtime = await forTenant(payload, shared, message.tenantKey)
 
   // Marked first, so the maintenance run leaves messages alone that already have checks.
   await updateIf<WhatsAppMessageDoc>(
@@ -215,7 +217,11 @@ export const checkMessage = async (
   } catch (error) {
     // The server is unreachable or refused: nothing was learned, so look again later.
     if (!(error instanceof WhatsMateError)) throw error
-    payload.logger.warn({ code: error.code, msg: 'WhatsApp status check failed' })
+    payload.logger.warn({
+      code: error.code,
+      msg: 'WhatsApp status check failed',
+      tenant: message.tenantKey ?? undefined,
+    })
   }
   if (status === 'unknown' || status === 'accepted' || status === 'sent') {
     await queueCheck(payload, runtime, message, input.check + 1)

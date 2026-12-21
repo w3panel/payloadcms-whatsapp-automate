@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 import { WhatsMateError } from './client.js'
 import { getRuntime } from './runtime.js'
+import { forTenant } from './tenants.js'
 
 export type WhatsAppConnectionStatus = {
   account?: { name: string; status: string; type: string }
@@ -12,11 +13,14 @@ export type WhatsAppConnectionStatus = {
   supportsTemplates: boolean
 }
 
-/** Checks the server, the API key and the configured WhatsApp account. Never throws. */
+/**
+ * Checks the server, the API key and the configured WhatsApp account, or a tenant's with the
+ * `tenants` option. Never throws.
+ */
 export const checkWhatsAppConnection = async (
   payload: Payload,
+  { tenant }: { tenant?: string } = {},
 ): Promise<WhatsAppConnectionStatus> => {
-  const { account: name, client } = getRuntime(payload)
   const failed = (problem: string): WhatsAppConnectionStatus => ({
     ok: false,
     problems: [problem],
@@ -24,6 +28,7 @@ export const checkWhatsAppConnection = async (
   })
 
   try {
+    const { account: name, client } = await forTenant(payload, getRuntime(payload), tenant)
     await client.health()
     const accounts = await client.listAccounts()
     const account = name

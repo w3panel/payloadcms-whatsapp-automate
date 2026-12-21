@@ -14,7 +14,8 @@ const CURSOR = '00000000-0000-0000-0000-000000000000'
 export const createFakeServer = () => {
   const contacts = new Map<string, { id: string; phone_number: string }>()
   const messages: Stored[] = []
-  const requests: { body: Record<string, unknown>; method: string; path: string }[] = []
+  const requests: { body: Record<string, unknown>; host: string; method: string; path: string }[] =
+    []
   const templates = [
     { name: 'greeting', body_content: 'Hello {{1}}, see you at {{2}}.', status: 'APPROVED' },
     { name: 'plain', body_content: 'Your order is ready.', status: 'APPROVED' },
@@ -79,7 +80,7 @@ export const createFakeServer = () => {
     const path = url.pathname
     const method = init.method ?? 'GET'
     const body = init.body ? JSON.parse(String(init.body)) : {}
-    requests.push({ body, method, path })
+    requests.push({ body, host: url.host, method, path })
     if (path === '/health') return ok({ status: 'ok' })
     if (new Headers(init.headers).get('x-api-key') !== API_KEY) return fail(401, 'Invalid API key')
 

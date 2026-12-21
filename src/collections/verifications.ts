@@ -1,3 +1,4 @@
+import { TENANT_FIELD } from '../tenants.js'
 import { versionedCollectionDefaults } from '../compat.js'
 import type { Access, CollectionConfig } from 'payload'
 import { VERIFICATIONS } from '../runtime.js'
@@ -16,6 +17,8 @@ export type WhatsAppVerificationStatus =
   | 'verified'
 
 export type WhatsAppVerificationDoc = {
+  /** Set with the `tenants` option. */
+  tenantKey?: null | string
   codeHash: string
   contactId?: null | string
   createdAt: string
@@ -46,6 +49,7 @@ export const verificationsCollection = (): CollectionConfig => ({
   lockDocuments: false,
   fields: [
     { name: 'codeHash', type: 'text', index: true, required: true, unique: true },
+    { name: TENANT_FIELD, type: 'text', index: true, label: 'Tenant' },
     { name: 'pollHash', type: 'text', required: true },
     { name: 'purpose', type: 'select', options: ['sign-in', 'link'], required: true },
     {

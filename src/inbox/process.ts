@@ -15,12 +15,14 @@ const answerVerification = async (
   payload: Payload,
   data: WhatsAppMessageEventData,
   req: PayloadRequest,
+  tenant: string | undefined,
 ): Promise<void> => {
   if (data.direction === 'outgoing' || typeof data.content !== 'string') return
   const { handled, reply } = await receiveWhatsAppMessage({
     contactId: data.contact_id,
     payload,
     phone: data.contact_phone,
+    tenant,
     text: data.content,
   })
   if (!handled || !reply) return
@@ -29,6 +31,7 @@ const answerVerification = async (
     idempotencyKey: `verification-reply:${data.message_id}`,
     payload,
     req,
+    tenant,
     text: reply,
     to: `+${data.contact_phone.replace(/\D/g, '')}`,
   })
@@ -77,19 +80,23 @@ export const processEvent = async (
     )
 
   const event = stored.payload
+  const tenant = stored.tenantKey || undefined
   try {
     if (event.type === 'message.sent') {
       const { message_id: remoteId } = event.data as WhatsAppMessageEventData
       const message = await findOne<WhatsAppMessageDoc>({ payload }, MESSAGES, {
-        remoteId: { equals: remoteId },
+        and: [
+          { remoteId: { equals: remoteId } },
+          tenant ? { tenantKey: { equals: tenant } } : { tenantKey: { exists: false } },
+        ],
       })
       if (message) await applyRemoteStatus(payload, message, 'sent')
     }
     if (event.type === 'message.incoming' && runtime.verification?.autoReply) {
-      await answerVerification(payload, event.data as WhatsAppMessageEventData, req)
+      await answerVerification(payload, event.data as WhatsAppMessageEventData, req, tenant)
     }
     const handler = Object.hasOwn(runtime.on, event.type) ? runtime.on[event.type] : undefined
-    await handler?.({ event, payload, req })
+    await handler?.({ event, payload, req, tenant })
   } catch (error) {
     const message = redact(error instanceof Error ? error.message : String(error))
     await finish({ errorMessage: message, status: 'failed' })

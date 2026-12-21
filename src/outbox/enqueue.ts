@@ -7,6 +7,7 @@ import type {
 import { maskPhone, normalizePhone, WhatsAppInputError } from '../privacy.js'
 import { getRuntime, MESSAGES, SEND_TASK } from '../runtime.js'
 import { createOnce } from '../store.js'
+import { forTenant, resolveTenant, tenantScoped } from '../tenants.js'
 
 type SendArgs = {
   /** WhatsApp account on the server. Overrides `connection.account`. */
@@ -19,6 +20,11 @@ type SendArgs = {
   payload: Payload
   /** Pass it inside hooks and endpoints: the message is then saved in the same transaction. */
   req?: PayloadRequest
+  /**
+   * Sends from this tenant's account, with the `tenants` option. Default: the tenant of `req`.
+   * An idempotency key is unique within its tenant.
+   */
+  tenant?: string
   /** Phone number in any common format. */
   to: string
 }
@@ -54,8 +60,10 @@ const required = (value: string, name: string, maxLength: number): string => {
 
 const enqueue = async (args: SendArgs, message: object): Promise<SendWhatsAppResult> => {
   const { payload, req } = args
-  const runtime = getRuntime(payload)
+  const shared = getRuntime(payload)
   const idempotencyKey = required(args.idempotencyKey, 'idempotencyKey', 255)
+  const tenant = await resolveTenant(shared, args.tenant, req)
+  const runtime = await forTenant(payload, shared, tenant)
   const request = {
     ...message,
     account: args.account?.trim() || runtime.account,
@@ -75,12 +83,13 @@ const enqueue = async (args: SendArgs, message: object): Promise<SendWhatsAppRes
           ? request.text
           : JSON.stringify(request.params ?? {})
         : undefined,
-      idempotencyKey,
+      idempotencyKey: tenantScoped(tenant, idempotencyKey),
       kind: request.kind,
       recipient: runtime.logging.phoneNumbers ? request.phone : maskPhone(request.phone),
       request,
       status: 'queued',
       template: request.kind === 'template' ? request.template : undefined,
+      tenantKey: tenant,
     },
   )
   if (created) {

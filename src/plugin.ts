@@ -2,11 +2,11 @@ import type { Config, Plugin } from 'payload'
 import { eventsCollection } from './collections/events.js'
 import { messagesCollection } from './collections/messages.js'
 import { verificationsCollection } from './collections/verifications.js'
-import { webhookEndpoint } from './inbox/webhook.js'
+import { webhookEndpoints } from './inbox/webhook.js'
 import { createTasks } from './jobs.js'
 import { normalizeOptions, type WhatsAppAutomateOptions } from './options.js'
 import { PLUGIN_SLUG } from './runtime.js'
-import { toolsEndpoint } from './tools.js'
+import { toolsEndpoints } from './tools.js'
 
 const apply = (config: Config, options: WhatsAppAutomateOptions): Config => {
   const runtime = normalizeOptions(options)
@@ -22,7 +22,7 @@ const apply = (config: Config, options: WhatsAppAutomateOptions): Config => {
     custom: { ...config.custom, [PLUGIN_SLUG]: { getRuntime: () => runtime } },
     endpoints: [
       ...(config.endpoints ?? []),
-      ...(runtime.enabled ? [webhookEndpoint(runtime), toolsEndpoint(runtime)] : []),
+      ...(runtime.enabled ? [...webhookEndpoints(runtime), ...toolsEndpoints(runtime)] : []),
     ],
     jobs: {
       ...config.jobs,

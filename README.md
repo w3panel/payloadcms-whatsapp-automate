@@ -257,6 +257,36 @@ Without `onLink`, or when it throws, the page shows the number and calls `authCl
 
 An account is found only by a number already proven on it. A number nobody has gets `no_account`, and creating the account is left to your app. A number typed on another account but never proven there is removed from it when someone else proves it.
 
+## One account per tenant
+
+In a multi-store or multi-tenant app, give each tenant its own WhatsApp account, number and secrets:
+
+```ts
+whatsappAutomate({
+  tenants: {
+    // Read from the store's settings. Called for each send, webhook and tool call, so cache it.
+    connection: async ({ payload, tenant }) => {
+      const store = await getStoreWhatsApp(payload, tenant)
+      return store && {
+        apiKey: store.apiKey,
+        account: store.account,
+        verificationNumber: store.number,
+        webhookSecret: store.webhookSecret,
+        toolsSecret: store.toolsSecret,
+      }
+    },
+    // The tenant of a request, used when a send or a verification names none.
+    fromRequest: (req) => req.context.storeSlug as string | undefined,
+  },
+})
+```
+
+- Pass `tenant` to `sendWhatsAppTemplate`, `sendWhatsAppText`, `startWhatsAppVerification` and `checkWhatsAppConnection`, or let `fromRequest` find it.
+- Point each tenant's webhook at `/api/whatsapp-automate/webhook/<tenant>`, and its flows at `/api/whatsapp-automate/tools/<tenant>/<name>`, each with that tenant's secret. Handlers, tools and `onLink` receive `tenant`.
+- Messages, events and verifications keep the tenant in a `tenantKey` field. A tenant without a connection sends nothing and its endpoints answer 503. Work for one tenant never uses another tenant's account, or the default one.
+- An idempotency key is unique within its tenant, and a code only works when it is sent to the number of the tenant that started it.
+- A tenant is 1 to 64 letters, digits, `_`, `.` or `-`.
+
 ## Check the connection
 
 ```ts
@@ -290,6 +320,7 @@ It never throws. `createWhatsMateClient({ baseUrl, apiKey })` gives direct acces
 | `jobs.queue` | `whatsapp` | |
 | `jobs.maxAttempts` | `5` | |
 | `jobs.sweepCron` | | Schedules maintenance. Adds Payload's job stats global |
+| `tenants.connection`, `.fromRequest` | | One account per tenant. See above |
 | `retention.messagesDays`, `.eventsDays` | keep forever | At least 2. Deleting a message also frees its idempotency key |
 | `logging.phoneNumbers`, `.messageText` | `false` | |
 | `verification.number` | | Business number with country code, for the `wa.me` link |

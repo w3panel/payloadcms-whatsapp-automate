@@ -1,4 +1,5 @@
 export { whatsappAutomate } from './plugin.js'
+export type { WhatsAppTenantConnection, WhatsAppTenantsOptions } from './tenants.js'
 export type { WhatsAppAutomateOptions, WhatsAppLinkHandler } from './options.js'
 
 export { sendWhatsAppTemplate, sendWhatsAppText } from './outbox/enqueue.js'

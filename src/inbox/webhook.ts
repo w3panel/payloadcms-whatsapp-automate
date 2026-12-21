@@ -1,4 +1,4 @@
-import type { Endpoint } from 'payload'
+import type { Endpoint, PayloadRequest } from 'payload'
 import type { WhatsAppEventDoc } from '../collections/events.js'
 import type { WhatsAppEvent } from '../events.js'
 import type { Runtime } from '../options.js'
@@ -7,6 +7,7 @@ import { json, readBody } from '../http.js'
 import { maskPhone } from '../privacy.js'
 import { EVENTS, PROCESS_EVENT_TASK } from '../runtime.js'
 import { createOnce } from '../store.js'
+import { forTenant, routeTenant, tenantScoped } from '../tenants.js'
 
 const MAX_BODY_BYTES = 1024 * 1024
 /** Stops an old signed event from being replayed after its record has been deleted. */
@@ -32,11 +33,21 @@ const parseEvent = (body: ArrayBuffer): undefined | WhatsAppEvent => {
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value ? value : undefined
 
-/** Stores a signed event and queues its handler. The server gives up after about 6 seconds. */
-export const webhookEndpoint = (runtime: Runtime): Endpoint => ({
-  method: 'post',
-  path: '/whatsapp-automate/webhook',
-  handler: async (req) => {
+/**
+ * Stores a signed event and queues its handler. The server gives up after about 6 seconds.
+ * With the `tenants` option, `/webhook/<tenant>` takes each tenant's events with its own secret.
+ */
+export const webhookEndpoints = (shared: Runtime): Endpoint[] =>
+  [
+    '/whatsapp-automate/webhook',
+    ...(shared.tenants ? ['/whatsapp-automate/webhook/:tenant'] : []),
+  ].map((path) => ({ method: 'post', path, handler: async (req) => receive(shared, req) }))
+
+const receive = async (shared: Runtime, req: PayloadRequest): Promise<Response> => {
+  {
+    const tenant = routeTenant(req)
+    if (tenant === null) return json({ error: 'Not found' }, 404)
+    const runtime = await forTenant(req.payload, shared, tenant)
     if (!runtime.webhookSecret) return json({ error: 'Webhook is not configured' }, 503)
     const body = await readBody(req, MAX_BODY_BYTES)
     if (!body) return json({ error: 'Body is too large' }, 413)
@@ -59,13 +70,16 @@ export const webhookEndpoint = (runtime: Runtime): Endpoint => ({
       attempts: 0,
       contactPhone: phone && (runtime.logging.phoneNumbers ? phone : maskPhone(phone)),
       event: event.type,
-      eventKey:
+      eventKey: tenantScoped(
+        tenant,
         messageId && event.type.startsWith('message.')
           ? `${event.type}:${messageId}`
           : `${event.type}:${await sha256Hex(body)}`,
+      ),
       messageId,
       payload: event,
       status: 'received',
+      tenantKey: tenant,
     })
     // An event stored by an earlier request that then failed may have no job yet.
     if (created || (doc.status === 'received' && doc.attempts === 0)) {
@@ -78,5 +92,5 @@ export const webhookEndpoint = (runtime: Runtime): Endpoint => ({
       })
     }
     return json({ duplicate: !created, ok: true })
-  },
-})
+  }
+}

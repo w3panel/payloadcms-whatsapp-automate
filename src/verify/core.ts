@@ -8,6 +8,7 @@ import { sha256Hex } from '../crypto.js'
 import { normalizePhone } from '../privacy.js'
 import { getRuntime, isoAfter, toDatabaseId, VERIFICATIONS } from '../runtime.js'
 import { findOne, updateIf } from '../store.js'
+import { forTenant, resolveTenant } from '../tenants.js'
 
 // No 0, O, 1 or I: a code may be read aloud or retyped. 32 symbols, so a byte maps evenly.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -44,6 +45,11 @@ export type StartWhatsAppVerificationArgs = {
   /** `link` adds the number to `userId`'s account. `sign-in` finds the account by number. */
   purpose: WhatsAppVerificationPurpose
   req?: PayloadRequest
+  /**
+   * The tenant whose business number the code is sent to, with the `tenants` option. Default:
+   * the tenant of `req`. Only a message to that tenant's number can prove the code.
+   */
+  tenant?: string
   /** The signed-in user, for `link`. */
   userId?: number | string
 }
@@ -70,9 +76,13 @@ export const startWhatsAppVerification = async ({
   payload,
   purpose,
   req,
+  tenant: named,
   userId,
 }: StartWhatsAppVerificationArgs): Promise<StartWhatsAppVerificationResult> => {
-  const { appName, number, prefix, ttlMs } = settings(payload)
+  const { appName, prefix, ttlMs } = settings(payload)
+  const shared = getRuntime(payload)
+  const tenant = await resolveTenant(shared, named, req)
+  const number = (await forTenant(payload, shared, tenant)).verification?.number
   if (purpose === 'link' && userId === undefined) {
     throw new Error('Linking a WhatsApp number needs the signed-in user')
   }
@@ -88,6 +98,7 @@ export const startWhatsAppVerification = async ({
       pollHash: await hash(pollToken),
       purpose,
       status: 'pending',
+      tenantKey: tenant,
       userId: userId === undefined ? undefined : String(userId),
     },
     depth: 0,
@@ -111,6 +122,8 @@ export type ReceiveWhatsAppMessageArgs = {
   payload: Payload
   /** The sender's number as the server reports it. Never one the sender typed. */
   phone: string
+  /** The tenant whose number received the message, with the `tenants` option. */
+  tenant?: string
   text: string
 }
 
@@ -133,13 +146,18 @@ const DONE = 'Confirmed. Go back to your browser to continue.'
 const finish = async (
   payload: Payload,
   { appName, onLink }: Verification,
-  attempt: Pick<WhatsAppVerificationDoc, 'id' | 'purpose' | 'userId'>,
+  attempt: Pick<WhatsAppVerificationDoc, 'id' | 'purpose' | 'tenantKey' | 'userId'>,
   phone: string,
 ): Promise<string> => {
   if (attempt.purpose !== 'link' || !onLink || !attempt.userId) return DONE
   let result: 'linked' | 'number_in_use'
   try {
-    result = await onLink({ payload, phone, userId: attempt.userId })
+    result = await onLink({
+      payload,
+      phone,
+      tenant: attempt.tenantKey || undefined,
+      userId: attempt.userId,
+    })
   } catch (error) {
     // The attempt stays `verified`, so the page that started it can still finish the link.
     payload.logger.error({ err: error, msg: 'Could not link a verified WhatsApp number' })
@@ -169,6 +187,7 @@ export const receiveWhatsAppMessage = async ({
   contactId,
   payload,
   phone,
+  tenant,
   text,
 }: ReceiveWhatsAppMessageArgs): Promise<ReceiveWhatsAppMessageResult> => {
   const verification = settings(payload)
@@ -200,7 +219,10 @@ export const receiveWhatsAppMessage = async ({
     const found = await findOne<WhatsAppVerificationDoc>({ payload }, VERIFICATIONS, {
       codeHash: { equals: await hash(code) },
     })
-    if (!found || found.expiresAt <= now) return { handled: true, reply: INVALID }
+    // A code works only on the number of the tenant that started it.
+    if (!found || (found.tenantKey || undefined) !== tenant || found.expiresAt <= now) {
+      return { handled: true, reply: INVALID }
+    }
     const prompt =
       `You are about to ${action(found.purpose, appName)}` +
       `${found.device ? ` on ${found.device}` : ''}. Reply YES to confirm. ` +
@@ -244,6 +266,7 @@ export const receiveWhatsAppMessage = async ({
       and: [
         { phone: { equals: sender } },
         { status: { equals: 'received' } },
+        tenant ? { tenantKey: { equals: tenant } } : { tenantKey: { exists: false } },
         { expiresAt: { greater_than: now } },
       ],
     },
@@ -284,6 +307,8 @@ export type CheckWhatsAppVerificationResult =
       phone: string
       purpose: WhatsAppVerificationPurpose
       status: 'verified'
+      /** The tenant that started it, with the `tenants` option. */
+      tenant?: string
       userId?: string
     }
   | {
@@ -291,6 +316,7 @@ export type CheckWhatsAppVerificationResult =
       phone?: string
       purpose?: WhatsAppVerificationPurpose
       status: 'claimed'
+      tenant?: string
       userId?: string
     }
   | { status: 'expired' | 'pending' | 'received' | 'rejected' | 'unknown' }
@@ -321,6 +347,7 @@ export const checkWhatsAppVerification = async ({
       phone: found.phone ?? undefined,
       purpose: found.purpose,
       status: 'claimed',
+      tenant: found.tenantKey || undefined,
       userId: found.userId ?? undefined,
     }
   }
@@ -341,6 +368,7 @@ export const checkWhatsAppVerification = async ({
     phone: found.phone,
     purpose: found.purpose,
     status: 'verified',
+    tenant: found.tenantKey || undefined,
     userId: found.userId ?? undefined,
   }
 }
