@@ -22,7 +22,7 @@
       },
       "peerDependencies": {
         "better-auth": "^1.7.0",
-        "payload": "^3.92.0",
+        "payload": "^3.92.0 || >=4.0.0-beta.15 <5",
       },
       "optionalPeers": [
         "better-auth",
@@ -52,17 +52,17 @@
 
     "@borewit/text-codec": ["@borewit/text-codec@0.2.3", "", {}, "sha512-49CycTz1aAZmvFcwkeFyhud1HUmRIB5Tabf7ALV+VA4Iu85MTfz2cUwzPagMFAdVBvrWdkCxG67I30tUwwpKsw=="],
 
-    "@cloudflare/workerd-darwin-64": ["@cloudflare/workerd-darwin-64@1.20261210.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-NAP6o5Vgc+hPkCKXmAgdMH2tl0ZsDEEWhh8+qYYKK89ACHnn3YIoA8aiPCddniU+QAmBmDDh0R7HIYyoXZYreQ=="],
+    "@cloudflare/workerd-darwin-64": ["@cloudflare/workerd-darwin-64@1.20261217.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-k1IwYOb1yEq/a8fxjs/Gm/VZj+4Qu15JPRN+XOcBOIgWCXQOaIcBdKtp6NMg2juIRKes0cgTwOd/MDVh+ArVhA=="],
 
-    "@cloudflare/workerd-darwin-arm64": ["@cloudflare/workerd-darwin-arm64@1.20261210.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-ZeZI9Mqfl5bevpUY98MGpaYMM+P0dlJLQlAkgBwaYSBxIQ0bIIIodv3wJYzqDuTVDrx9vvfaH36YfhTVjKpfjg=="],
+    "@cloudflare/workerd-darwin-arm64": ["@cloudflare/workerd-darwin-arm64@1.20261217.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-J1i6nu3XecojgFjm1/CPP7/FapGyEjBd5gnexK2S0XepQdrUZ634WtoVhdYFGlIpM5BnbXtxuuu+5hI9TQNeiA=="],
 
-    "@cloudflare/workerd-linux-64": ["@cloudflare/workerd-linux-64@1.20261210.1", "", { "os": "linux", "cpu": "x64" }, "sha512-LP2W9+naqSaYLCY3nU+DL8cPfskJjiriCQ3s7p7MBGvCqv6jrS5zavvy7t7nhtrJ98s3LjU6pEWxzEmAHdITpw=="],
+    "@cloudflare/workerd-linux-64": ["@cloudflare/workerd-linux-64@1.20261217.1", "", { "os": "linux", "cpu": "x64" }, "sha512-6ireDdUoF4mykvpddXSOxGRAnsYAAtEHTNhKgM5fJOinZalq27RsMBib6pkKtEIhhsrECpRr3kO/T/fe/hOEWA=="],
 
-    "@cloudflare/workerd-linux-arm64": ["@cloudflare/workerd-linux-arm64@1.20261210.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-9tbo15YeNmmnYorwOFFM+4UwFyLlVsusn1Qinhmk4Xvz601TZRZj8lsD/zAE9apM3EHaIsbx6XjRVtS4rjhsvw=="],
+    "@cloudflare/workerd-linux-arm64": ["@cloudflare/workerd-linux-arm64@1.20261217.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-TmJ1AnmaTfeU+I1dMbUMuKN6fzD+y2eAcDDqVC4jntuuEwuNjMjqDIJDsqEuJ/HgbgKqvNO8/e9mWR/+RmkSMQ=="],
 
-    "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261210.1", "", { "os": "win32", "cpu": "x64" }, "sha512-ALECM7UFvYkW3Cpw8hyXHGFcMEyI+RwIbUVeRbcoKRQQzfMtSY+Osp/3GaActFKviUV5I6GjgyI9F5+tzF66JQ=="],
+    "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20261217.1", "", { "os": "win32", "cpu": "x64" }, "sha512-743Lrj03iVREPzW/pR6Ogj5DFvs3CjM+SQtz/IiU6J3u9CyW00W5WfChXUB+0dFnybK+cT+T3c9L2s/rISUh6w=="],
 
-    "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261210.1", "", {}, "sha512-Vd0mQBI15mjxeXNt8Md6pALkdVQmVoMzN96TEFQscaku8O//kbYFBQI9KDLMPFNZs2sEFutGhwWgYiS0sfgsGg=="],
+    "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261217.1", "", {}, "sha512-0Mav2trcrOoKasQhMZ23WjvmwMMRGfM2obbKsn24dWEq6i/75pZHy/4qNLkqrPQZjNG1N02o3zZokwbw74Zdqg=="],
 
     "@cspotcode/source-map-support": ["@cspotcode/source-map-support@0.8.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.9" } }, "sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw=="],
 
@@ -520,7 +520,7 @@
 
     "lodash": ["lodash@4.18.1", "", {}, "sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q=="],
 
-    "miniflare": ["miniflare@5.20261210.1", "", { "dependencies": { "@cloudflare/workers-types": "5.20261210.1", "@cspotcode/source-map-support": "0.8.1", "@types/ws": "8.5.10", "sharp": "0.35.5", "undici": "8.13.1", "workerd": "1.20261210.1", "ws": "8.23.1", "youch": "4.1.0-beta.10", "zod": "4.6.6" }, "peerDependencies": { "kerberos": "^2.0.0" }, "optionalPeers": ["kerberos"] }, "sha512-99I5jhJJ+bUEbyVu/oZDpn3nPygYVetOg7HzWEqIKDQn2lC5wvJ7oAxSMl0IoZ1Yk4ELrCa2PXDtsAm/GGR8NQ=="],
+    "miniflare": ["miniflare@5.20261217.0", "", { "dependencies": { "@cloudflare/workers-types": "5.20261217.1", "@cspotcode/source-map-support": "0.8.1", "@types/ws": "8.5.10", "sharp": "0.35.5", "undici": "8.13.1", "workerd": "1.20261217.1", "ws": "8.23.1", "youch": "4.1.0-beta.10", "zod": "4.6.6" }, "peerDependencies": { "kerberos": "^2.0.0" }, "optionalPeers": ["kerberos"] }, "sha512-wpIQvRCFL5wXPAOHD9ncCY37why2rKXOAfE2Dw1CFy0wGopnzp/NoIzyUGYDOPB+vaedLBl4p8TMIo1ZohEbmg=="],
 
     "minimist": ["minimist@1.2.8", "", {}, "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA=="],
 
@@ -654,7 +654,7 @@
 
     "web-streams-polyfill": ["web-streams-polyfill@3.3.3", "", {}, "sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw=="],
 
-    "workerd": ["workerd@1.20261210.1", "", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20261210.1", "@cloudflare/workerd-darwin-arm64": "1.20261210.1", "@cloudflare/workerd-linux-64": "1.20261210.1", "@cloudflare/workerd-linux-arm64": "1.20261210.1", "@cloudflare/workerd-windows-64": "1.20261210.1" }, "bin": { "workerd": "bin/workerd" } }, "sha512-UC2x7nJDaaLp+gx4Ouw8+9Mqp5O+NXs9yYnn4oBqoP28I8tpBqgYt34eNH/D1SOqx3ivcUpxTe05Hoc3pvYQrA=="],
+    "workerd": ["workerd@1.20261217.1", "", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20261217.1", "@cloudflare/workerd-darwin-arm64": "1.20261217.1", "@cloudflare/workerd-linux-64": "1.20261217.1", "@cloudflare/workerd-linux-arm64": "1.20261217.1", "@cloudflare/workerd-windows-64": "1.20261217.1" }, "bin": { "workerd": "bin/workerd" } }, "sha512-J39scuU5NNaULJ3AeKl3zziWCGkP/hnKg3z5qUtukfPp/3rZoQpOyrDkc9y7FAEOPKvkP5t5A2bWP7WimtyNhg=="],
 
     "wrappy": ["wrappy@1.0.2", "", {}, "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ=="],
 
